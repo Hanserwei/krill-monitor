@@ -9,6 +9,7 @@ import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.envelope
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.engine.okhttp.OkHttp
@@ -23,6 +24,7 @@ import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -109,20 +111,24 @@ class TransportTest {
 
     @Test
     fun anonymousRequestsStripInjectedCredentialsAndLinesFailIndependently() = runTest {
-        val engine = MockEngine { call ->
-            assertNull(call.headers[HttpHeaders.Cookie])
-            assertNull(call.headers[HttpHeaders.Authorization])
-            when (call.url.toString()) {
-                "$SITE/api/public/channel-status?hours=24" -> respond(envelope(
-                    """{"channels":[{"fixed_status":0,"current_status":1},{"current_status":2},
-                      {"current_status":1},{"fixed_status":10,"current_status":0}]}""",
-                ))
-                "https://api-slb.kbsfdxc.net/v1/models" -> respond("", HttpStatusCode.Unauthorized)
-                "https://api.kbsfdxc.net/v1/models" -> throw IOException("unavailable")
-                "https://api.kbsfdxc.com/v1/models" -> respond("")
-                else -> error("unexpected destination")
+        // Run mock responses and the six-second timeout on the same virtual clock.
+        val engine = MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { call ->
+                assertNull(call.headers[HttpHeaders.Cookie])
+                assertNull(call.headers[HttpHeaders.Authorization])
+                when (call.url.toString()) {
+                    "$SITE/api/public/channel-status?hours=24" -> respond(envelope(
+                        """{"channels":[{"fixed_status":0,"current_status":1},{"current_status":2},
+                          {"current_status":1},{"fixed_status":10,"current_status":0}]}""",
+                    ))
+                    "https://api-slb.kbsfdxc.net/v1/models" -> respond("", HttpStatusCode.Unauthorized)
+                    "https://api.kbsfdxc.net/v1/models" -> throw IOException("unavailable")
+                    "https://api.kbsfdxc.com/v1/models" -> respond("")
+                    else -> error("unexpected destination")
+                }
             }
-        }
+        })
         HttpClient(engine) {
             defaultRequest {
                 header(HttpHeaders.Cookie, "ignored=test")
