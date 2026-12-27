@@ -24,6 +24,14 @@ internal class Navigator(private val stack: MutableList<Route>) {
     var initialLogs: LogQuery? = null
         private set
 
+    var initialPricing = false
+        private set
+
+    fun openPricing() {
+        select(Tab.Status)
+        initialPricing = true
+    }
+
     fun openLogs(query: LogQuery) {
         select(Tab.Analytics)
         initialLogs = query
@@ -33,6 +41,7 @@ internal class Navigator(private val stack: MutableList<Route>) {
         val target = Route.Home(tab)
         if (stack.last() == target) return
         initialLogs = null
+        initialPricing = false
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         if (tab != Tab.Overview) stack.add(target)
     }
@@ -43,6 +52,7 @@ internal class Navigator(private val stack: MutableList<Route>) {
     }
 
     fun back() {
+        if (stack.last() == Route.Home(Tab.Status)) initialPricing = false
         if (stack.last() == Route.Home(Tab.Analytics)) initialLogs = null
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
     }

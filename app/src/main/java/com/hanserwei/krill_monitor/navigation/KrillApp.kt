@@ -61,7 +61,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.Appearance
 import com.hanserwei.krill_monitor.core.designsystem.ThemeMode
-import com.hanserwei.krill_monitor.core.network.PublicClient
 import com.hanserwei.krill_monitor.core.security.LocalKeyVault
 import com.hanserwei.krill_monitor.core.security.SessionState
 import com.hanserwei.krill_monitor.core.ui.ClipboardNotice
@@ -85,6 +84,7 @@ import com.hanserwei.krill_monitor.feature.overview.OverviewScreen
 import com.hanserwei.krill_monitor.feature.profile.AboutScreen
 import com.hanserwei.krill_monitor.feature.profile.LicenseScreen
 import com.hanserwei.krill_monitor.feature.profile.ProfileScreen
+import com.hanserwei.krill_monitor.feature.status.StatusRepository
 import com.hanserwei.krill_monitor.feature.status.StatusScreen
 import java.time.Instant
 
@@ -93,7 +93,7 @@ internal fun KrillApp(
     session: SessionState,
     onSignOut: () -> Unit,
     auth: AuthRepository,
-    publicClient: PublicClient,
+    status: StatusRepository,
     announcements: AnnouncementRepository,
     overview: OverviewRepository?,
     vault: LocalKeyVault,
@@ -216,6 +216,7 @@ internal fun KrillApp(
                                 },
                                 onKeys = { navigator.select(Tab.Keys) },
                                 onStatus = { navigator.select(Tab.Status) },
+                                onPricing = navigator::openPricing,
                             )
                         }
                         Tab.Analytics -> if (home == current) key(overview) {
@@ -230,12 +231,8 @@ internal fun KrillApp(
                                 )
                             }
                         }
-                        Tab.Status -> key(session) {
-                            StatusScreen(
-                                client = publicClient,
-                                onWebsite = { openWebPage(WebPage.Status) },
-                                onModels = { openWebPage(WebPage.Pricing) },
-                            )
+                        Tab.Status -> if (home == current) {
+                            StatusScreen(status, navigator.initialPricing, copy)
                         }
                         Tab.Profile -> ProfileScreen(
                             session = session,
@@ -247,6 +244,7 @@ internal fun KrillApp(
                                 onSignOut()
                             },
                             onAbout = about,
+                            onPricing = navigator::openPricing,
                             openWebPage = openWebPage,
                         )
                     }

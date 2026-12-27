@@ -1,5 +1,6 @@
 package com.hanserwei.krill_monitor.feature.keys
 
+import com.hanserwei.krill_monitor.core.model.multiplierLabel
 import com.hanserwei.krill_monitor.core.network.asObject
 import com.hanserwei.krill_monitor.core.network.decimal
 import com.hanserwei.krill_monitor.core.network.id
@@ -15,9 +16,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 internal data class KeyChannel(val id: Long, val name: String, val default: Boolean, val multiplier: BigDecimal?) {
-    val rate: String get() = multiplier?.stripTrailingZeros()?.let {
-        "×" + it.setScale(maxOf(2, it.scale())).toPlainString()
-    } ?: "—"
+    val rate: String get() = multiplier?.multiplierLabel() ?: "—"
 }
 
 internal fun channels(data: JsonElement): List<KeyChannel> {

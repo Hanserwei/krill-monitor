@@ -8,16 +8,19 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** One result per endpoint. Changing the query (day, page, etc.) must not reset its cooldown. */
+/** One cooldown per endpoint. Retain only the last query unless a bounded set of variants is requested. */
 class RequestCache<T>(
     private val ttl: Duration,
     private val clock: TimeSource = TimeSource.Monotonic,
+    private val capacity: Int = 1,
 ) {
+    init { require(capacity > 0) }
+
+    private data class Snapshot<T>(val response: KrillResult.Success<T>, val expiresAt: TimeMark)
+
     private class Entry<T> {
         val mutex = Mutex()
-        var key: Any = Unit
-        var cached: KrillResult.Success<T>? = null
-        var expiresAt: TimeMark? = null
+        @Volatile var snapshots = emptyMap<Any, Snapshot<T>>()
         var limit: KrillError.RateLimited? = null
         var retryAt: TimeMark? = null
     }
@@ -32,9 +35,8 @@ class RequestCache<T>(
         val entry = current
         return entry.mutex.withLock {
             if (entry !== current) return@withLock KrillResult.Failure(KrillError.Unauthorized)
-            if (!refresh && entry.key == key && entry.expiresAt?.hasNotPassedNow() == true) {
-                entry.cached?.let { return@withLock it }
-            }
+            val cached = entry.snapshots[key]
+            if (!refresh && cached != null && cached.expiresAt.hasNotPassedNow()) return@withLock cached.response
             val remaining = entry.retryAt?.let { -it.elapsedNow() }
             if (remaining != null && remaining.isPositive()) {
                 val previous = checkNotNull(entry.limit)
@@ -44,9 +46,12 @@ class RequestCache<T>(
             if (entry !== current) return@withLock KrillResult.Failure(KrillError.Unauthorized)
             when (result) {
                 is KrillResult.Success -> if (ttl.isPositive()) {
-                    entry.key = key
-                    entry.cached = result
-                    entry.expiresAt = clock.markNow() + ttl
+                    val snapshot = Snapshot(result, clock.markNow() + ttl)
+                    entry.snapshots = if (capacity == 1) mapOf(key to snapshot) else {
+                        val retained = entry.snapshots - key
+                        val previous = if (retained.size >= capacity) retained - retained.keys.first() else retained
+                        previous + (key to snapshot)
+                    }
                 }
                 is KrillResult.Failure -> if (result.error is KrillError.RateLimited) {
                     entry.limit = result.error
@@ -57,10 +62,12 @@ class RequestCache<T>(
         }
     }
 
+    internal fun lastSuccess(key: Any = Unit): T? = current.snapshots[key]?.response?.value
+
     /** After a mutation, force the next read even if the screen is disposed before reloading. */
     suspend fun invalidate() {
         val entry = current
-        entry.mutex.withLock { entry.expiresAt = null }
+        entry.mutex.withLock { entry.snapshots = emptyMap() }
     }
 
     fun clear() {

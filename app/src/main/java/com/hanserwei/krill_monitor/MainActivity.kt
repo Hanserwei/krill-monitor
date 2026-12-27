@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
                         session = signedIn?.user ?: SessionState.Guest,
                         onSignOut = account::signOut,
                         auth = account.auth,
-                        publicClient = account.publicClient,
+                        status = account.status,
                         announcements = account.announcements,
                         overview = signedIn?.overview,
                         vault = vault,

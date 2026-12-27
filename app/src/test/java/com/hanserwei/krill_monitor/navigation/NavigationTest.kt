@@ -24,6 +24,16 @@ class NavigationTest {
     }
 
     @Test
+    fun pricingShortcutOpensThePublicTabAndDoesNotChangeItsDefaultEntry() {
+        navigator.openPricing()
+        assertEquals(Route.Home(Tab.Status), stack.last())
+        assertEquals(true, navigator.initialPricing)
+        navigator.back()
+        navigator.select(Tab.Status)
+        assertEquals(false, navigator.initialPricing)
+    }
+
+    @Test
     fun announcementsStackOnceAboveOverviewAndRestore() {
         repeat(2) { navigator.open(Route.Announcements) }
         assertEquals(listOf(root, Route.Announcements), stack)

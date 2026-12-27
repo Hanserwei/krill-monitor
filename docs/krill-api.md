@@ -2,7 +2,7 @@
 
 本文依据 Superba 上游源码的固定版本 [`3ecc0db00f0b536ee070d6cb1c56e01566b3115a`](https://github.com/krill-lab/superba/tree/3ecc0db00f0b536ee070d6cb1c56e01566b3115a) 整理，是客户端使用方式的记录，不是服务端协议保证。末尾记录了实际只读联调结果；权限与统计归属仍需以服务端契约为准。
 
-> 新版概览、公告、统计和密钥使用下文的官网接口。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
+> 新版概览、公告、统计、密钥和状态使用下文的官网接口。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
 
 ## 个人中心与系统公告（2026-12-27 复核）
 
@@ -233,10 +233,67 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 
 Android 14+ 本机保险库按已验证的用户 ID 和 Key ID 隔离。AES-256-GCM 数据密钥由 Android Keystore RSA-OAEP 公钥封装，必须由 `BiometricPrompt.CryptoObject` 认证过的私钥解包。每次查看、复制独立认证，取消不披露。退到后台取消认证并清空可见明文。会话和保险库密文位于 `noBackupFilesDir`，退出账号保留已保存密文。
 
-## 公开渠道状态
+## 状态与模型广场（2026-12-27 匿名复核）
 
-[官网渠道状态](https://www.krill-code.com/app/status)使用匿名 `GET /api/public/channel-status?hours=24`。时段可取 24、72 或 168 小时。客户端不附带 JWT 或 Cookie，按区间各缓存 60 秒，限流冷却在三个区间间共享，失败时只能使用同区间的旧结果。响应上限 8 MiB。
+三个子页对访客和已登录用户使用同一组匿名 GET。使用独立连接池，禁用重定向和 Cookie，不带账号 JWT、API Key、安装标识或企业信息。搜索、筛选和试算均在本机完成。下列官网路径相对 `https://www.krill-code.com`。
 
-`data.channels` 和 `data.perf` 按 `channel_key` 关联。状态 1 是正常、2 是波动、0 是异常，其他值为未知。非空 `fixed_status` 优先。历史 `ts` 无时区时按 UTC 处理。24 小时、3 天和 1 周的历史条分别以 1、3、6 小时为一格，取每格最差的已知状态。灰色表示没有可用样本。
+### 模型广场的数据来源
 
-可选性能字段包括 `throughput_p50_tps`、`throughput_avg_tps`、`cache_rate` 和 `avg_image_time_ms`。官网首字延迟标签与 `ttft_p99_ms` 的分位数含义不一致，客户端不展示该分位数。单次请求的首字时间来自日志，设备测速是另外发起的匿名 HTTP 请求。
+[官网模型广场](https://www.krill-code.com/app/pricing)的[API 包装](https://www.krill-code.com/assets/api-32Yh6QFR.js)将 `publicListModelPricing()` 与 `listModelPricing()` 分开。匿名实测 [GET /api/public/model-pricing](https://www.krill-code.com/api/public/model-pricing) 返回 200，无参数、无分页，响应为 `{"success":true,"code":0,"data":[…]}`。**data 本身就是价格行数组**。本次有 111 行，其中 44 行是附属视频分辨率，合并后共 67 个模型、7 家供应商。数量随目录变化，统计包括所有速度档位。Android 使用 2 MiB 响应上限和 5 分钟内存缓存，支持下拉刷新。`1¥ = 1$` 是页面的计价提示。
+
+对照[官网页面调用方](https://www.krill-code.com/assets/PricingPage-DmlUc2Ju.js)，账号版还读取下表中的数据。前四项匿名 GET 均为 HTTP 401。Android 状态页不请求这些路径，也不复用密钥页的渠道缓存。
+
+| 官网账号路径 | 页面使用的字段 |
+| --- | --- |
+| `/api/model-pricing` | 账号可见的模型价格行 |
+| `/api/endpoint-settings/me` | `routes[].key, name, url`，按线路键匹配价格行 |
+| `/api/my/channels` | 数组元素含 `id, name, billing_multiplier` |
+| `/api/my/model-routes` | 数组按 `model_name` 与 `provider_id` 关联渠道 ID，不能用供应商文本替代这个 ID |
+| `/api/my/dedicated-models` | 可选专属定价，按模型、渠道和 `route_key` 选择，空线路键为回退 |
+
+官网账号版会将线路倍率与选中渠道倍率相乘，多渠道未指定时优先用最高渠道倍率，专属定价另算。**公开数组没有渠道 ID、渠道倍率、模型路由或专属价。** Android 参照[公开渠道分组](https://www.krill-code.com/api/public/channel-status?hours=24)、[官方教程](https://www.krill-code.com/assets/tutorialRoutes-DMYCElSm.js)与[显示名称](https://www.krill-code.com/assets/i18n-DZSQauVb.js)，按供应商归为 OpenAI 官渠、Max 官渠高可用（Claude）、Grok 官渠、精选模型官渠（原“国产模型官渠”，DeepSeek、GLM、Kimi）和视觉创作（Doubao）。这是本地浏览分组，无法据此判断账号权限或实际路由。独立试算倍率 `×0.50 / ×1.00 / ×2.083` 来自本批次需求，不绑定具体渠道。默认值为 1，切换分组只筛选模型。
+
+### 公开价格行 schema
+
+| JSON 字段 | 类型与含义 |
+| --- | --- |
+| `model_name`、`provider` | 字符串，复制完整原名（含路径前缀、速度后缀）。样本供应商为 OpenAI、Claude、Doubao、Grok、DeepSeek、GLM、Kimi。 |
+| `model_type`、`modalities` | 前者为 `text / image / video`，用于类型筛选。后者是逗号分隔的模态字符串，可含 `audio`。两者都不能单独决定计价方式。 |
+| `billing_mode` | `token` 每百万 Tokens、`request` 每次、`duration` 每秒。 |
+| `context_window`、`max_output_tokens` | 整数，分别为上下文容量与最大输出 Tokens，0 或缺失时不标具体容量。 |
+| `enabled`、`is_plan_available`、`is_balance_available` | 布尔，分别表示启用、套餐可用、余额可用。后两项不表示用户实际拥有相应权益。 |
+| `created_at`、`updated_at` | 带时区的时间字符串。 |
+| `route_multipliers` | 线路键到十进制倍率的对象，可能为 `{}`。某线路无键时按 1 计算，缺键不用于排除模型。 |
+| `input_token_price`、`output_token_price`、`cache_read_input_token_price` | 十进制美元单价，依次为输入、输出、缓存读取，每百万 Tokens。 |
+| `cache_creation_token_price`、`cache_creation_5m_token_price`、`cache_creation_1h_token_price` | 通用缓存写入及可空的 5 分钟、1 小时写入价。分档齐全时分开展示，否则保留通用写入价。 |
+| `request_price_usd` | 按次或按秒的美元单价。Token 行中的 0 占位不用于计算。 |
+| `high_context_rule` | 可空对象。含 `enabled`、`input_tokens_threshold`、上述六个 Token 单价及创建、更新时间。启用且输入超过阈值时读取该组价格。 |
+| `time_window_rules` | 数组。每项含 `id, label, enabled, start_minute, end_minute`、上述六个 Token 单价及创建、更新时间。只展示启用项。 |
+
+[线路常量](https://www.krill-code.com/assets/tutorialRoutes-DMYCElSm.js)与 [i18n 显示替换](https://www.krill-code.com/assets/i18n-DZSQauVb.js)确认下列映射。注意“直连”指全球线路。接入点选择只切换报价，不保证该模型在该接入点可以调用。
+
+| 接入点 | 线路键 | BASE_URL |
+| --- | --- | --- |
+| 全球线路（原海外线路，默认） | `直连` | `https://api.kbsfdxc.net` |
+| 极速（国内优化） | `均衡` | `https://api-slb.kbsfdxc.net` |
+| 优化 CDN | `cdn` | `https://api.kbsfdxc.com` |
+
+### 档位与计费示例
+
+- [速度和价格函数](https://www.krill-code.com/assets/speedTier-OIh3I8rh.js)按名称末尾的 `-ultrafast`、`-fast`、其他识别 Ultrafast、Fast、Standard。中间的 `-fast-260128` 不算 Fast。每档都有独立价格行，无需再乘速度倍数。供应商角标按当前搜索、档位、类型和渠道分组计数。
+- 价格为十进制字符串，也接受 JSON 数值。公开线路价 = 行单价 × 对应线路倍率，试算价再乘所选试算倍率。保留显式 0，缺价显示未知。例 `gpt-6.3-astra` 输入价 4，全球线路 0.20，得到 $0.80/M。[官网原价标注](https://www.krill-code.com/assets/officialPrice-xh4hq9c4.js)对这一系列的参考原价另有换算，不应再次折减公开单价。
+- 谷时窗口取北京时间零点起的分钟数，按请求完成时刻计价。开始大于结束时跨到次日。例 `deepseek-v4.1-flash` 的 720–840 和 1080–540 分别对应 12:00–14:00、18:00–次日 09:00，谷时输入、缓存读、输出分别为 $1、$0.02、$4 每百万 Tokens。公开响应没有说明谷时和长上下文规则重叠时的优先级，客户端分别列出。
+- 图片 `gpt-image-2` 为 `image + request`，$0.04/request。`gpt-image-2.6-flare` 为 `image + token`，按 Token 展示。音效 `gpt-sound` 实测为 `model_type=image, modalities=audio, billing_mode=duration`，单价 $0.02/秒，归入图片筛选。
+- [视频合并规则](https://www.krill-code.com/assets/api-32Yh6QFR.js)只合并有同名基型的 `video` 行。名称为 `<基型>-<分辨率>` 表示不含参考视频，末尾再带 `-video` 表示含参考视频，按 480p、720p、1080p、4k 排列。每档使用该行自己的线路倍率和单价，`token` 取 `output_token_price`，其余按 `billing_mode` 取 `request_price_usd`。例如 `doubao-seedance-2-0-260128-1080p` 为 $51/M，带 `-video` 为 $31/M。缺档不补零，保留 `hw/` 等前缀，图片名中的 `-4k` 不折叠。
+
+### 公开渠道状态
+
+[官网渠道状态](https://www.krill-code.com/app/status)匿名 `GET /api/public/channel-status?hours={24|72|168}`。实测三种时段均返回成功包。Android 分区间各缓存 60 秒，共享 429 冷却，失败时仅可回退到同区间的上次成功结果并标注缓存。响应上限 8 MiB。
+
+- `data.channels[]` 包含 `channel_key, channel, model_name, display_name, provider, current_status, fixed_status?, history[]`。按 `channel` 分组，非空 `fixed_status` 覆盖当前状态和整条历史。1 正常、2 波动、0 异常，其他未知。异常筛选依据当前状态。
+- `history[].ts` 无时区时按 UTC 处理，`s` 是状态。以本次快照时间为右端点，24、72、168 小时分别按 1、3、6 小时分为 24、24、28 格。格子左闭右开，最后一格包含截止时刻。格内按异常、波动、正常取最差已知状态，无有效样本为灰色。
+- `data.perf[]` 按 `channel_key` 关联。仅用 `throughput_p50_tps` 展示 P50（tok/s），不拿 `throughput_avg_tps` 代替。缓存率 `cache_rate` 乘 100，平均生图耗时 `avg_image_time_ms` 除以 1000 得秒。[网页面板](https://www.krill-code.com/assets/ChannelStatusPanel-Dt2JcJrK.js)将 `ttft_p99_ms` 标为 P90，无法确认实际分位数，Android 省略此项。
+
+### 匿名线路测速
+
+三条线路并发 `GET <BASE_URL>/v1/models`，本次匿名实测均为 HTTP 401。只计请求至响应头的单调时钟耗时，每条线路独立超时 6 秒。200 与预期的 401 可参与推荐，其他 HTTP 状态仍展示，超时和网络错误独立处理。不发起模型推理，401 不影响登录会话。本机 HTTP 往返耗时 ≠ 模型推理首字延迟。复制 HTTPS origin，不含探测路径。仅将本轮最快可达线路的键写入本机 site DataStore 的 `fastest_relay_key`，全部失败保留上次成功选择。Batch 7 可以读取 `SitePreferences.fastestLine`，只返回内置线路或空值。

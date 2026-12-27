@@ -61,6 +61,7 @@ internal fun OverviewScreen(
     onAnalytics: (LocalDate?) -> Unit,
     onKeys: () -> Unit,
     onStatus: () -> Unit,
+    onPricing: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var pulling by remember { mutableStateOf(false) }
@@ -91,7 +92,7 @@ internal fun OverviewScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         if (repository == null) {
-            GuestOverview(onLogin, { onAnalytics(null) }, onKeys, onStatus) { openWebPage(WebPage.Pricing) }
+            GuestOverview(onLogin, { onAnalytics(null) }, onKeys, onStatus, onPricing)
         } else {
             val state by repository.state.collectAsStateWithLifecycle()
             var sheet by remember { mutableStateOf<AssetSheet?>(null) }

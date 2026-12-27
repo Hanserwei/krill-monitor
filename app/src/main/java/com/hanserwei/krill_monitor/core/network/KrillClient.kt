@@ -136,7 +136,13 @@ private fun HttpClient.ensureRequestPolicy() = synchronized(attributes) {
             }
             request.headers.remove(HttpHeaders.Cookie)
             request.headers.remove(HttpHeaders.Authorization)
-            if (policy.token != null) request.header(HttpHeaders.Authorization, "Bearer ${policy.token}")
+            if (policy.token != null) {
+                request.header(HttpHeaders.Authorization, "Bearer ${policy.token}")
+            } else {
+                request.headers.remove("X-API-Key")
+                request.headers.remove("X-Device-Id")
+                request.headers.remove("X-Turnstile-Token")
+            }
         }
     }
 }

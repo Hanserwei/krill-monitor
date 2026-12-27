@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.network.AccountClient
-import com.hanserwei.krill_monitor.core.network.PublicClient
 import com.hanserwei.krill_monitor.core.network.createKrillClient
 import com.hanserwei.krill_monitor.core.security.EncryptedSessionFile
 import com.hanserwei.krill_monitor.core.security.SessionState
@@ -14,6 +13,7 @@ import com.hanserwei.krill_monitor.core.settings.SitePreferences
 import com.hanserwei.krill_monitor.feature.announcements.AnnouncementRepository
 import com.hanserwei.krill_monitor.feature.auth.AuthRepository
 import com.hanserwei.krill_monitor.feature.overview.OverviewRepository
+import com.hanserwei.krill_monitor.feature.status.StatusRepository
 import java.io.File
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +27,7 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
     val sessions = SessionStore(EncryptedSessionFile(filesDir))
     private val account = AccountClient(http, sessions)
     val auth = AuthRepository(http, sessions, account)
-    val publicClient = PublicClient(anonymous)
+    val status = StatusRepository(anonymous, site)
     val announcements = AnnouncementRepository(anonymous, site)
     // A new login replaces the whole scope even when user ID and display name are unchanged.
     class SignedInAccount(val user: SessionState.SignedIn, val overview: OverviewRepository)
@@ -38,7 +38,7 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
     val notices = messages.receiveAsFlow()
 
     init {
-        sessions.onReset(publicClient::clear)
+        sessions.onReset(status::clear)
         sessions.onReset {
             activeAccount.value?.overview?.clear()
             activeAccount.value = sessions.current.user?.let {

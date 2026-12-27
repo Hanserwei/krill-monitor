@@ -46,6 +46,7 @@ fun ProfileScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     onAccountClick: () -> Unit,
     onAbout: () -> Unit,
+    onPricing: () -> Unit,
     openWebPage: (WebPage) -> Unit,
 ) {
     PageColumn {
@@ -75,8 +76,7 @@ fun ProfileScreen(
             KrillListItem(
                 title = stringResource(R.string.pricing),
                 icon = Icons.Rounded.Sell,
-                onClick = { openWebPage(WebPage.Pricing) },
-                trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                onClick = onPricing,
                 index = 0, count = 2,
             )
             KrillListItem(

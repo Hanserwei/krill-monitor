@@ -44,6 +44,11 @@ class TransportTest {
     @Test
     fun accountAndPublicLimitsAreInclusiveWithoutTrustingContentLength() = runTest {
         val payload = envelope("""{"channels":[]}""")
+        suspend fun read(http: HttpClient, public: Boolean): KrillResult<*> {
+            if (!public) return http.requestJson("/api/test") { it }
+            val result = PublicClient(http).channelStatus()
+            return result.error?.let { KrillResult.Failure(it) } ?: KrillResult.Success(requireNotNull(result.data))
+        }
         for (public in listOf(false, true)) {
             val size = if (public) STATUS_LIMIT else ACCOUNT_LIMIT
             for (extra in listOf(0, 1)) {
@@ -52,15 +57,14 @@ class TransportTest {
                     respond(ByteReadChannel(payload.padEnd(size + extra).encodeToByteArray()))
                 }
                 HttpClient(engine).use { http ->
-                    val result = if (public) PublicClient(http).channelStatus() else http.requestJson("/api/test") { it }
+                    val result = read(http, public)
                     if (extra == 0) assertTrue(result is KrillResult.Success)
                     else assertEquals(KrillResult.Failure(KrillError.ResponseTooLarge), result)
                 }
             }
             val tooBig = headersOf(HttpHeaders.ContentLength, (size + 1).toString())
             HttpClient(MockEngine { respond(payload, headers = tooBig) }).use { http ->
-                val result = if (public) PublicClient(http).channelStatus() else http.requestJson("/api/test") { it }
-                assertEquals(KrillResult.Failure(KrillError.ResponseTooLarge), result)
+                assertEquals(KrillResult.Failure(KrillError.ResponseTooLarge), read(http, public))
             }
         }
     }
@@ -129,7 +133,10 @@ class TransportTest {
             val results = RelayLine.entries.map { async { api.measure(it) } }.awaitAll()
             assertEquals(listOf(401, null, 200), results.map { it.status })
             assertEquals(listOf(true, false, true), results.map { it.reachable })
-            assertEquals(KrillResult.Success(ChannelSummary(1, 1, 1, 1)), api.channelStatus())
+            assertEquals(
+                listOf(Health.Down, Health.Unstable, Health.Normal, Health.Unknown),
+                api.channelStatus().data?.models?.map { it.current },
+            )
         }
     }
 

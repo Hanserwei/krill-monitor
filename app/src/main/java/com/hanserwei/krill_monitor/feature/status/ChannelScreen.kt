@@ -1,0 +1,203 @@
+package com.hanserwei.krill_monitor.feature.status
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.hanserwei.krill_monitor.R
+import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
+import com.hanserwei.krill_monitor.core.model.KrillTime
+import com.hanserwei.krill_monitor.core.model.percent
+import com.hanserwei.krill_monitor.core.network.ChannelModel
+import com.hanserwei.krill_monitor.core.network.ChannelPeriod
+import com.hanserwei.krill_monitor.core.network.ChannelSnapshot
+import com.hanserwei.krill_monitor.core.network.Health
+import com.hanserwei.krill_monitor.core.network.PublicClient
+import java.math.RoundingMode
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val updateTime = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT).withZone(KrillTime.offset)
+
+@Composable
+internal fun ChannelScreen(client: PublicClient) {
+    var period by rememberSaveable { mutableStateOf(ChannelPeriod.Day) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var affected by rememberSaveable { mutableStateOf(false) }
+    var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
+    PublicList(
+        requestKey = period, label = stringResource(R.string.status_title),
+        previous = client.previous(period),
+        load = { client.channelStatus(period, it) }, poll = true,
+        header = { report ->
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ChannelPeriod.entries.forEachIndexed { index, choice ->
+                    SegmentedButton(
+                        selected = period == choice,
+                        onClick = { period = choice },
+                        shape = SegmentedButtonDefaults.itemShape(index, ChannelPeriod.entries.size),
+                    ) {
+                        Text(stringResource(when (choice) {
+                            ChannelPeriod.Day -> R.string.channel_day
+                            ChannelPeriod.ThreeDays -> R.string.channel_three_days
+                            ChannelPeriod.Week -> R.string.channel_week
+                        }))
+                    }
+                }
+            }
+            ModelSearch(query) { query = it }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!affected, { affected = false }, { Text(stringResource(R.string.all)) })
+                FilterChip(affected, { affected = true }, { Text(stringResource(R.string.affected_only)) })
+            }
+            if (report != null) ChannelLegend(report, period.step)
+        },
+    ) { report ->
+        val groups = report.groups(query, affected)
+        if (groups.isEmpty()) item { Text(stringResource(R.string.no_status_match)) }
+        items(groups.entries.toList(), key = { it.key }) { (name, models) ->
+            ChannelCard(name, models, name !in collapsed) {
+                collapsed = if (name in collapsed) collapsed - name else collapsed + name
+            }
+        }
+    }
+}
+
+@Composable
+private fun Health.color(): Color = when (this) {
+    Health.Normal -> LocalKrillColors.current.success
+    Health.Unstable -> LocalKrillColors.current.warning
+    Health.Down -> MaterialTheme.colorScheme.error
+    Health.Unknown -> if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFF999DA2) else Color(0xFF75797E)
+}
+
+private val Health.label get() = when (this) {
+    Health.Normal -> R.string.health_normal
+    Health.Unstable -> R.string.health_unstable
+    Health.Down -> R.string.health_down
+    Health.Unknown -> R.string.health_unknown
+}
+
+@Composable
+private fun ChannelLegend(snapshot: ChannelSnapshot, step: Int) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (status in listOf(Health.Normal, Health.Unstable, Health.Down, Health.Unknown)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(9.dp).background(status.color(), CircleShape))
+                Text(
+                    stringResource(status.label) + " " + snapshot.models.count { it.current == status },
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+    Text(
+        stringResource(R.string.history_scale, step, updateTime.format(snapshot.capturedAt)),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun ChannelCard(name: String, models: List<ChannelModel>, expanded: Boolean, toggle: () -> Unit) {
+    val worst = models.maxOf { it.current }
+    val action = stringResource(if (expanded) R.string.channel_collapse else R.string.channel_expand)
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = action, onClick = toggle).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(11.dp).background(worst.color(), CircleShape))
+                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                StatusPill(stringResource(R.string.models_count, models.size))
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, action)
+            }
+            if (expanded) models.forEach { model ->
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                ChannelRow(model)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelRow(model: ChannelModel) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(model.model, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(model.current.label), style = MaterialTheme.typography.labelMedium,
+                color = if (model.current == Health.Unknown) MaterialTheme.colorScheme.onSurfaceVariant else model.current.color(),
+            )
+        }
+        HealthBar(model.history)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            model.throughputP50?.let {
+                StatusPill(stringResource(R.string.throughput_p50, it.setScale(1, RoundingMode.HALF_UP).toPlainString()))
+            }
+            model.cacheRate?.let {
+                StatusPill(stringResource(R.string.cache_rate) + " " + percent(it), MaterialTheme.colorScheme.surfaceContainerHigh)
+            }
+            model.imageSeconds?.let {
+                StatusPill(stringResource(R.string.image_seconds, it.setScale(2, RoundingMode.HALF_UP).toPlainString()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthBar(history: List<Health>) {
+    val colors = Health.entries.map { it.color() }
+    val labels = Health.entries.map { stringResource(it.label) }
+    val description = history.joinToString("、") { labels[it.ordinal] }
+    Canvas(Modifier.fillMaxWidth().height(22.dp).semantics { contentDescription = description }) {
+        val step = size.width / history.size
+        val gap = minOf(2.dp.toPx(), step / 4)
+        history.forEachIndexed { index, health ->
+            drawRoundRect(
+                color = colors[health.ordinal],
+                topLeft = Offset(step * index, 0f),
+                size = Size(step - gap, size.height),
+                cornerRadius = CornerRadius(2.dp.toPx()),
+            )
+        }
+    }
+}

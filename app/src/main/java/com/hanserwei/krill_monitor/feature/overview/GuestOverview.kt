@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MonitorHeart
@@ -72,7 +71,6 @@ internal fun GuestOverview(
                 title = stringResource(R.string.pricing),
                 icon = Icons.Rounded.Sell,
                 onClick = onPricing,
-                trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
                 index = 1, count = 2,
             )
         }

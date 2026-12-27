@@ -37,6 +37,11 @@ fun formatUsd(value: BigDecimal?, precision: AmountPrecision = AmountPrecision.B
     }.format(amount)
 }
 
+internal fun BigDecimal.multiplierLabel(): String {
+    val value = stripTrailingZeros()
+    return "×" + value.setScale(maxOf(2, value.scale())).toPlainString()
+}
+
 internal fun percent(value: BigDecimal?) = value?.coerceIn(BigDecimal.ZERO, BigDecimal.ONE)
     ?.movePointRight(2)?.setScale(1, RoundingMode.HALF_UP)?.stripTrailingZeros()?.toPlainString()?.plus("%") ?: "—"
 
