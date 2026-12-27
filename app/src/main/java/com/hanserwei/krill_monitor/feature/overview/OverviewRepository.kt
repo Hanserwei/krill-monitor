@@ -3,11 +3,13 @@ package com.hanserwei.krill_monitor.feature.overview
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.model.KrillTime
+import com.hanserwei.krill_monitor.core.model.Section
 import com.hanserwei.krill_monitor.core.network.AccountClient
 import com.hanserwei.krill_monitor.core.network.RequestCache
 import com.hanserwei.krill_monitor.core.network.dayQuery
-import com.hanserwei.krill_monitor.feature.analytics.LogPage
-import com.hanserwei.krill_monitor.feature.analytics.logPage
+import com.hanserwei.krill_monitor.feature.analytics.AnalyticsRepository
+import com.hanserwei.krill_monitor.feature.analytics.Charges
+import com.hanserwei.krill_monitor.feature.analytics.UsageStats
 import io.ktor.client.HttpClient
 import java.time.Instant
 import java.time.LocalDate
@@ -21,18 +23,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class Section<T>(val data: T? = null, val error: KrillError? = null) {
-    fun merge(result: KrillResult<T>): Section<T> = when (result) {
-        is KrillResult.Success -> Section(result.value)
-        is KrillResult.Failure -> Section(data.takeUnless { result.error == KrillError.Unauthorized }, result.error)
-    }
-}
-
 internal data class OverviewState(
     val day: LocalDate,
     val refreshing: Boolean = false,
     val identityError: KrillError? = null,
-    val stats: Section<Today> = Section(),
+    val stats: Section<UsageStats> = Section(),
     val split: Section<Charges> = Section(),
     val wallet: Section<Wallet> = Section(),
     val plans: Section<List<Subscription>> = Section(),
@@ -53,21 +48,22 @@ internal class OverviewRepository(
     private val assets = AssetRepository(account, anonymous, deviceId, clock)
     private fun <T> cache() = RequestCache<T>(5.minutes, clock)
     private val identity = cache<Unit>()
-    private val stats = cache<Today>()
+    private val stats = cache<UsageStats>()
     private val split = cache<Charges>()
     private val wallet = cache<Wallet>()
     private val plans = cache<List<Subscription>>()
     private val routes = cache<Map<String, String>>()
     private val cards = cache<List<ResetCard>>()
     private val gifts = cache<Gifts>()
-    private val logs = cache<LogPage>()
+    val analytics = AnalyticsRepository(account, identity, clock, now)
     private val lock = Mutex()
     private val writes = Mutex()
     private val mutable = MutableStateFlow(OverviewState(KrillTime.day(now())))
     val state = mutable.asStateFlow()
 
     fun clear() {
-        listOf(identity, stats, split, wallet, plans, routes, cards, gifts, logs).forEach { it.clear() }
+        listOf(identity, stats, split, wallet, plans, routes, cards, gifts).forEach { it.clear() }
+        analytics.clear()
         mutable.value = OverviewState(KrillTime.day(now()))
     }
 
@@ -90,12 +86,12 @@ internal class OverviewRepository(
             val query = dayQuery(day)
             coroutineScope {
                 launch {
-                    val result = stats.get(force, day) { account.postOnce("/api/request-logs/stats", query, decode = ::today) }
+                    val result = stats.get(force, day) { analytics.stats(query) }
                     mutable.update { it.copy(stats = it.stats.merge(result)) }
                 }
                 launch {
                     val result = split.get(force, day) {
-                        account.postOnce("/api/request-logs/quota-summary", query, decode = ::charges)
+                        analytics.chargeSummary(query)
                     }
                     mutable.update { it.copy(split = it.split.merge(result)) }
                 }
@@ -122,15 +118,6 @@ internal class OverviewRepository(
             }
         } finally {
             if (account.isCurrent) mutable.update { it.copy(refreshing = false) } else clear()
-        }
-    }
-
-    suspend fun logs(day: LocalDate, page: Int, force: Boolean): KrillResult<LogPage> {
-        if (!account.isCurrent) return KrillResult.Failure(KrillError.Unauthorized)
-        val check = identity.get(key = day) { account.checkIdentity() }
-        if (check is KrillResult.Failure) return check
-        return logs.get(force, day to page) {
-            account.postOnce("/api/request-logs", dayQuery(day, page)) { logPage(it, page) }
         }
     }
 

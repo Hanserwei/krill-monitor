@@ -1,0 +1,129 @@
+<resources>
+    <string name="usage_analysis">用量分析</string>
+    <string name="request_logs">请求日志</string>
+    <string name="period_24h">24 小时</string>
+    <string name="period_7d">7 天</string>
+    <string name="period_30d">30 天</string>
+    <string name="beijing_range">%1$s　·　UTC+8</string>
+    <string name="request_spend">请求花费</string>
+    <string name="deduction">额度扣减</string>
+    <string name="same_day_amount">当日额度　%1$s</string>
+    <string name="carryover_amount">结转额度　%1$s</string>
+    <string name="requests">请求数</string>
+    <string name="total_tokens">总 Tokens</string>
+    <string name="includes_reasoning">含思考　%1$s</string>
+    <string name="cost">费用</string>
+    <string name="tokens">Tokens</string>
+    <string name="usage_trend">用量趋势</string>
+    <string name="no_trend">暂无该维度的趋势数据</string>
+    <string name="trend_hint">用量趋势，点按或左右滑动选择时段</string>
+    <string name="bucket_logs">查看该时段日志</string>
+    <string name="model_usage">模型使用分布</string>
+    <string name="model_requests">%1$s 次请求 · %2$s</string>
+    <string name="model_tokens">%1$s Tokens</string>
+    <string name="model_logs">查看该模型的请求日志</string>
+    <string name="no_models">该时段暂无模型用量</string>
+    <string name="plan_usage">套餐使用情况</string>
+    <string name="plan_spend">已用 %1$s / %2$s</string>
+
+    <string name="filter">筛选</string>
+    <string name="clear_filter">清除筛选条件 %1$s</string>
+    <string name="filter_logs">筛选请求日志</string>
+    <string name="time_range">时间区间（北京时间 UTC+8）</string>
+    <string name="period_today">今日</string>
+    <string name="recent_week">近 7 天</string>
+    <string name="recent_month">近 30 天</string>
+    <string name="custom">自定义</string>
+    <string name="log_range_start">开始</string>
+    <string name="log_range_end">结束</string>
+    <string name="range_invalid">结束时间不能早于开始时间</string>
+    <string name="confirm_time">确定</string>
+    <string name="model">模型</string>
+    <string name="api_key">API Key</string>
+    <string name="api_key_id">API Key ID</string>
+    <string name="key_id">密钥 #%1$d</string>
+    <string name="invalid_key_id">请输入有效的数字 ID</string>
+    <string name="charge_source">扣费来源</string>
+    <string name="all">全部</string>
+    <string name="charge_plan">套餐</string>
+    <string name="charge_balance">余额</string>
+    <string name="request_status">请求状态</string>
+    <string name="status_success">成功</string>
+    <string name="status_abnormal">异常</string>
+    <string name="status_400">400 参数错误</string>
+    <string name="status_451">451 审核拦截</string>
+    <string name="status_102">102 连接中</string>
+    <string name="protocol">协议</string>
+    <string name="method_anthropic">Anthropic</string>
+    <string name="method_completion">Completion</string>
+    <string name="method_responses">Responses</string>
+    <string name="method_remote_compression">远程压缩</string>
+    <string name="method_image_generation">OpenAI 生图</string>
+    <string name="method_image_edit">OpenAI 图生图</string>
+    <string name="method_video">视频生成</string>
+    <string name="method_search">联网搜索</string>
+    <string name="method_speech">语音合成</string>
+    <string name="method_transcription">语音转写</string>
+    <string name="method_realtime">实时通话</string>
+    <string name="method_context">上下文管理</string>
+    <string name="method_background_compression">后台压缩</string>
+    <string name="method_sound">音效生成</string>
+    <string name="unknown_protocol">协议 #%1$d</string>
+    <string name="reset_filters">重置</string>
+    <string name="apply_filters">应用筛选</string>
+
+    <string name="log_summary">日志汇总</string>
+    <string name="total_requests">总请求数</string>
+    <string name="cache_rate">缓存率</string>
+    <string name="overall_tps">整体 TPS</string>
+    <string name="expand_tokens">展开 Token 明细</string>
+    <string name="collapse_tokens">收起 Token 明细</string>
+    <string name="token_input">输入</string>
+    <string name="token_output">输出</string>
+    <string name="token_read">缓存读</string>
+    <string name="token_write">缓存写</string>
+    <string name="token_reasoning">思考</string>
+    <string name="no_matching_logs">该筛选范围内暂无请求</string>
+    <string name="log_ttft">TTFT %1$s</string>
+    <string name="log_duration">耗时 %1$s</string>
+    <string name="log_tps">TPS %1$s</string>
+    <string name="duration_ms">%1$s ms</string>
+    <string name="log_details">请求详情</string>
+    <string name="request_id">请求 ID</string>
+    <string name="request_time">请求时间</string>
+    <string name="channel">渠道</string>
+    <string name="provider">提供商</string>
+    <string name="host">接入点 Host</string>
+    <string name="transport">传输方式</string>
+    <string name="ws">WS</string>
+    <string name="http_status">HTTP 状态</string>
+    <string name="subscriptions">订阅 ID</string>
+    <string name="charge_credits">Credits</string>
+    <string name="multiplier">计费倍率</string>
+    <string name="dedicated">独立定价</string>
+    <string name="yes">是</string>
+    <string name="no">否</string>
+    <string name="write_5m">5 分钟缓存写</string>
+    <string name="write_1h">1 小时缓存写</string>
+    <string name="ttft">首字时间 TTFT</string>
+    <string name="duration">总耗时</string>
+    <string name="upload_duration">上传耗时</string>
+    <string name="trace_id">追踪 ID</string>
+    <string name="upload_bytes">请求体大小（字节）</string>
+    <string name="decoded_bytes">解压后大小（字节）</string>
+    <string name="key_logs">按账号密钥查看日志</string>
+    <string name="no_account_keys">此账号暂无 API Key</string>
+    <string name="tps">TPS</string>
+    <string-array name="effort_levels">
+        <item>无</item>
+        <item>Minimal</item>
+        <item>Low</item>
+        <item>Medium</item>
+        <item>High</item>
+        <item>XHigh</item>
+        <item>Max</item>
+        <item>Ultra</item>
+        <item>动态</item>
+        <item>持续</item>
+    </string-array>
+</resources>

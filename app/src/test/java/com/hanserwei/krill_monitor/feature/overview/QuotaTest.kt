@@ -1,6 +1,8 @@
 package com.hanserwei.krill_monitor.feature.overview
 
 import com.hanserwei.krill_monitor.core.model.KrillTime
+import com.hanserwei.krill_monitor.feature.analytics.charges
+import com.hanserwei.krill_monitor.feature.analytics.usageStats
 import java.math.BigDecimal
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -90,7 +92,7 @@ class QuotaTest {
 
     @Test
     fun statsPreferEligibleTokensAndFallbackRequiresAllThreeInputs() {
-        fun parse(json: String) = today(Json.parseToJsonElement(json))
+        fun parse(json: String) = usageStats(Json.parseToJsonElement(json))
         val preferred = parse("""{"cache_rate_read_tokens":3,"cache_rate_eligible_tokens":4,"input_tokens":999}""")
         assertEquals(BigDecimal("0.75"), preferred.hitRate)
         assertNull(preferred.total)

@@ -1,6 +1,7 @@
 package com.hanserwei.krill_monitor.navigation
 
 import androidx.navigation3.runtime.NavKey
+import com.hanserwei.krill_monitor.feature.analytics.LogQuery
 import com.hanserwei.krill_monitor.feature.profile.License
 import kotlinx.serialization.Serializable
 
@@ -18,9 +19,19 @@ internal sealed interface Route : NavKey {
 
 /** Root is always Overview. A tab is a sibling, while login and documents stack above it. */
 internal class Navigator(private val stack: MutableList<Route>) {
+    // A login-scoped handoff only. Neither the ID nor any filters enter the serialized stack.
+    var initialLogs: LogQuery? = null
+        private set
+
+    fun openLogs(query: LogQuery) {
+        select(Tab.Analytics)
+        initialLogs = query
+    }
+
     fun select(tab: Tab) {
         val target = Route.Home(tab)
         if (stack.last() == target) return
+        initialLogs = null
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         if (tab != Tab.Overview) stack.add(target)
     }
@@ -31,6 +42,7 @@ internal class Navigator(private val stack: MutableList<Route>) {
     }
 
     fun back() {
+        if (stack.last() == Route.Home(Tab.Analytics)) initialLogs = null
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
 }

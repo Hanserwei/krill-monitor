@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.KrillResult
+import com.hanserwei.krill_monitor.core.model.Section
 import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
 

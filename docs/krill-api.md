@@ -2,7 +2,7 @@
 
 本文依据 Superba 上游源码的固定版本 [`3ecc0db00f0b536ee070d6cb1c56e01566b3115a`](https://github.com/krill-lab/superba/tree/3ecc0db00f0b536ee070d6cb1c56e01566b3115a) 整理，是客户端使用方式的记录，不是服务端协议保证。末尾记录了实际只读联调结果；权限与统计归属仍需以服务端契约为准。
 
-> 新版概览与公告使用下节的官网契约。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
+> 新版概览、公告和统计使用下文的官网接口。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
 
 ## 个人中心与系统公告（2026-12-27 复核）
 
@@ -19,7 +19,7 @@
 | `POST /api/request-logs/stats` | `total_cost_usd`、`total_requests`、`success_requests`、`failed_requests`、`channel_cache_rates[]`（`channel_id`、`channel_name`、`cache_rate` 为比例）。[总体缓存率](https://www.krill-code.com/assets/cacheRate-DJk4OOFt.js)优先用 `cache_rate_read_tokens / cache_rate_eligible_tokens`，这对字段不齐时用 `cache_read_input_tokens / (input_tokens + cache_creation_input_tokens + cache_read_input_tokens)`。 |
 | `POST /api/request-logs/quota-summary` | 套餐消费为 `same_day_quota_charged_usd + carryover_quota_charged_usd`，余额消费取 `total_credit_cost_usd`。这两项由独立接口提供。 |
 
-官网概览按[北京时间](https://www.krill-code.com/assets/DateRangePicker-BRLAv8bl.js)从当日零点查到当前分钟。Android 沿用下文完整自然日口径，两个统计接口和日志共用 `{"start_time":"2026-12-27T00:00:00","end_time":"2026-12-27T23:59:59"}`，列表附加 `page` 和 `page_size`。统计按会话及北京时间日期缓存 5 分钟，手动刷新仍受 429 冷却约束。缺少必要运算字段或分母无效则显示「—」。
+官网概览按[北京时间](https://www.krill-code.com/assets/DateRangePicker-BRLAv8bl.js)从当日零点查到当前分钟。Android 概览使用北京时间完整自然日，概览的两个统计接口共用 `{"start_time":"2026-12-27T00:00:00","end_time":"2026-12-27T23:59:59"}`。日志查询在开始时固定结束时间，详见下文。概览统计按会话及北京时间日期缓存 5 分钟，手动刷新仍受 429 冷却约束。缺少必要运算字段或分母无效则显示「—」。
 
 客户端按接口保留冷却，跨日期、翻页和重新打开表单都不提前解除。支持整数秒以及未来 HTTP 日期形式的 `Retry-After`，日期形式优先与服务端 `Date` 比较。缺少有效建议时仅在本机防重 60 秒。刷新失败保留同会话、同日的成功结果，标注缓存。重置卡和邀请成功写入后先更新对应卡片，再重新读取列表。
 
@@ -138,7 +138,7 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 | `POST /api/request-logs` | `items`、`total`、`page` | Android 日志分页与筛选，返回还包含 `page_size` |
 | `GET /api/tokens` | Key 的 ID、前缀、名称、撤销及配置字段 | Android 管理入口使用；实际列表响应的 `data` 为数组，无分页参数 |
 
-日志及统计的筛选包括 `start_time`、`end_time`、`model`、`token_id`、`charge_type`、`method`，列表另带 `page`、`page_size`。官网日期组件按 UTC+8 构造不带时区的字符串，例如 `2026-11-08T00:00` 至 `2026-11-08T23:59:59`；Android 账号统计和日志按 UTC+8 使用完整自然日，起始时间发送到秒。契约见 [api-DGSdnat1.js](https://www.krill-code.com/assets/api-DGSdnat1.js)、[RequestLogsPage-BjsuDGOn.js](https://www.krill-code.com/assets/RequestLogsPage-BjsuDGOn.js)、[DateRangePicker-Ik74vWFD.js](https://www.krill-code.com/assets/DateRangePicker-Ik74vWFD.js)。
+日志及统计的筛选包括 `start_time`、`end_time`、`model`、`token_id`、`charge_type`、`method`，列表另带 `page`、`page_size`。官网日期组件按 UTC+8 构造不带时区的字符串，例如 `2026-11-08T00:00` 至 `2026-11-08T23:59:59`；当前 Android 查询范围见下文「统计」部分。契约见 [api-DGSdnat1.js](https://www.krill-code.com/assets/api-DGSdnat1.js)、[RequestLogsPage-BjsuDGOn.js](https://www.krill-code.com/assets/RequestLogsPage-BjsuDGOn.js)、[DateRangePicker-Ik74vWFD.js](https://www.krill-code.com/assets/DateRangePicker-Ik74vWFD.js)。
 
 官网每份订阅包含 `plan.name`、`plan.billing_type`、起止时间、`quota` 及总额度字段。计费类型可能按日、周、月或请求数；赠金与现金钱包单独计算。字段名 `quota.daily_limit_usd` 在官网也被用于部分周/月窗口，不能仅凭名字推断周期。App 的旧账单“限额减月消费”只是一种推导值，不能替代这些套餐或钱包数据。见 [DashboardPage-B2R9hxwY.js](https://www.krill-code.com/assets/DashboardPage-B2R9hxwY.js)。
 
@@ -156,21 +156,40 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 - `POST /api/auth/login/send-code` 只发送 `{email}`；`data.resend_after_seconds` 为服务端重发秒数。缺失或无效时按规范化邮箱在当前客户端保留申请记录，编辑邮箱或重建面板不解除同邮箱保护；可先检查邮箱或到官网重新申请。成功请求不等于确认邮件已经送达。发送使用互斥保护，重复点击不会并发发邮件。
 - `POST /api/auth/login/verify` 发送 `{email,verification_code}`，响应同密码登录，可继续 TOTP。官网输入上限 6 位但未证明必须为 6 位数字，本客户端对去除首尾空白后 1～6 位的验证码提交给服务端校验。邮件码与 TOTP 使用不同字段和接口，均不持久化。
 - 记住登录仅保存 JWT；恢复后先查询 `/api/auth/me`。收到 401 立即移除本应用保存的会话并清空旧账户数据，退出登录也执行本地清除；官网未提供公开 logout 包装，不影响其他客户端会话。
-- 账号读请求使用 Bearer JWT，忽略浏览器 Cookie；每次查询先验证身份。账号统计缓存 5 分钟，按令牌、范围和北京时间日期隔离；手动刷新跳过未过期缓存，但不绕过限流冷却。可选接口失败保留已知数据并明确标为缓存或未知。
+- 账号读请求使用 Bearer JWT，忽略浏览器 Cookie；每次查询先验证身份。概览统计缓存 5 分钟，按会话和北京时间日期隔离；手动刷新跳过未过期缓存，但不绕过限流冷却。可选接口失败保留已知数据并明确标为缓存或未知。
 - `stats.trend[]` 每桶为 `bucket_start`、`request_count`、`total_cost_usd`、`total_tokens`。实测 `bucket_start` 以 UTC 的 `Z` 时间返回，北京时间零点为前一日 UTC 16 点，因此先转成北京时间再归日，不能截取原始日期。模型排行使用 `model-stats`，不下载所有日志或伪造细分输入/输出 Token；细分 Token 来自统计汇总。
 - `request_count` 与 Credits 套餐保留各自单位，未知计费类型不推算美元额度。
 - 套餐显示对齐官网：周剩余为 `max(daily_limit_usd - used_usd, 0)`，缺字段不当零；周套餐 `duration_days >= 14` 时额外显示“月额度”，其剩余直接读取 `total_remaining_usd`，不能用累计 `total_used_usd` 推算。美元/Credits 环图按剩余计算，请求次数按已用计算。
 - 页面日期显示北京时间 UTC+8 并保留秒。周窗口从 `window_start_at` 到官网包含最后一秒的结束时刻：通常为 `window_reset_at - 1 秒`，最后一个窗口若等于套餐到期则保留到期时刻；不修改实际重置或到期数据。
 
-## 请求日志
+## 统计（2026-12-27 复核）
 
-[官网日志页](https://www.krill-code.com/app/logs)将列表与汇总分开查询。Android 先调用 `GET /api/auth/me`，然后向 `POST /api/request-logs` 与 `POST /api/request-logs/stats` 发送相同筛选条件。只有列表附加从 1 开始的 `page` 和 `page_size=20`。汇总不可用时保留列表，只有收到有效的空列表和总数时才显示空状态。
+对照官网公开的[用量分析页](https://www.krill-code.com/assets/ActivityPage-CzSTwpGs.js)、[日志页](https://www.krill-code.com/assets/RequestLogsPage-Cv5w2wwh.js)、[日志筛选和列表组件](https://www.krill-code.com/assets/RequestLogsFilterBar-DbfT57da.js)及 [API 包装](https://www.krill-code.com/assets/api-32Yh6QFR.js)。本次使用公开资源、MockEngine 和模拟数据验证，未读取真实账号日志。
 
-- 单日、7 天和 30 天均固定结束日期，跨过北京时间午夜翻页不改变范围。模型使用 `model` 全名。密钥页跳转只带数字 `token_id`，无需读取密钥明文。
-- `charge_type` 为 `plan` 或 `balance`。常用 `method` 包括 Anthropic 1、Completion 2、Responses 3、联网搜索 9。其他协议可在「全部」中查看，显示服务端编号。
-- 客户端读取 `request_time`、`model`、`channel_name`、`host`、`method`、`status`，并显示 `first_token_time_ms` 和 `total_time_ms`。费用来自 `cost_usd`、`plan_cost_usd`、`credit_cost_usd`，来源说明来自 `charge_source_summary`。
-- 输入、输出、缓存读写和推理 Token 均使用独立字段。日趋势的 `total_tokens` 按北京时间归日求和，缺失字段不补成零。单次费用最多显示六位小数，非零且小于显示精度时标明上界。
-- 账号响应上限 2 MiB。日志仅在当前账号的内存状态中保留一页，不保存服务端错误原文、请求内容或令牌。变更筛选后清空上一页。离页取消查询，切换账号时销毁旧状态。
+### 用量分析
+
+[官网用量分析](https://www.krill-code.com/app/activity)的周期为滚动 24 小时、7 天或 30 天。Android 在查询开始时取一次当前时间，精确到秒。以下四个 POST 共用带 UTC 标记的 `start_time` 和 `end_time`。
+
+| 路径 | 字段和口径 |
+| --- | --- |
+| `/api/request-logs/stats` | 花费 `total_cost_usd`、请求数 `total_requests`、总量 `total_tokens`，`reasoning_tokens` 作为子项单列。趋势使用 `trend[]`。 |
+| `/api/request-logs/quota-summary` | 扣减总计为 `total_plan_cost_usd + total_credit_cost_usd`。明细分别取 `same_day_quota_charged_usd`、`carryover_quota_charged_usd` 和 `total_credit_cost_usd`。缺套餐总计时仅在两项额度齐全的情况下相加。 |
+| `/api/request-logs/model-stats` | `items[]` 按 `request_count` 降序，显示其请求占比、`total_tokens`、`total_cost_usd`。下钻保留 `model` 全名和整个分析区间。 |
+| `/api/subscription/quota-usage` | `items[]` 含 `subscription_id`、`plan_name`、`used_usd`、`limit_usd`。进度为已用金额占限额的比例。 |
+
+趋势先把 UTC 的 `bucket_start` 转成 UTC+8。24 小时按整点汇总，7 天和 30 天按自然日汇总。每个桶分别合计费用、请求数、Tokens。滚动区间两端可能各占一个不完整的桶，下钻时截取与所选范围的交集。整小时截止到该小时的 59 分 59 秒，整日截止到 23:59:59。
+
+### 请求日志
+
+[官网日志页](https://www.krill-code.com/app/logs)将列表与汇总分开查询。Android 先调用 `GET /api/auth/me`，再对 `POST /api/request-logs` 与 `POST /api/request-logs/stats` 使用相同的筛选。仅列表附加从 1 开始的 `page` 和 `page_size=20`。翻页复用同次查询成功取得的汇总。汇总不可用时保留列表。
+
+- 日期时间为 UTC+8 的本地字符串，精确到秒。今日、近 7 天及近 30 天从首日零点开始，结束时间固定在查询时刻。自定义时间可选到分钟，选择结束分钟时包含最后一秒。跨过北京时间午夜翻页不改变范围。下拉刷新或重新应用相对时间会更新范围。
+- `GET /api/models` 返回模型名数组，`GET /api/tokens` 仅提取 `id` 和 `name`，同一会话内缓存 5 分钟。筛选发送 `model` 和数字 `token_id`。密钥页跳转不读取密钥明文。
+- `charge_type` 可选 `plan` 或 `balance`。移动端的 `status` 数字筛选值为 1 成功、0 异常、400 参数错误、451 审核拦截、102 连接中。列表按原始 HTTP 状态着色。
+- `method` 编号 1 至 7 依次为 Anthropic、Completion、Responses、远程压缩、OpenAI 生图、OpenAI 图生图、视频生成。9 至 15 依次为联网搜索、语音合成、语音转写、实时通话、上下文管理、后台压缩、音效生成。未知协议保留编号。传输方式 `transport=2` 标为 WS，`reasoning_effort=6` 对应 Max。
+- 输入、输出、缓存读、缓存写和思考分别取 `input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens` 和 `reasoning_tokens`。整体 TPS 取 `overall_tps`。单条优先取 `tps`，缺失时按官网规则用输出量与首字后的耗时计算，退回总耗时时以 ≈ 标记。
+- 记录读取 `request_time`、`model`、`channel_name`、`host`、`first_token_time_ms`、`total_time_ms` 等。费用来自 `cost_usd`、`plan_cost_usd` 和 `credit_cost_usd`，说明来自 `charge_source_summary`。单次费用最多显示六位小数，小于显示精度的正数标为 `<$0.000001`。
+- 账号响应上限 2 MiB。日志页仅在当前账号内存保留一页，不存储原始响应、请求内容或令牌。切换筛选清空旧页，离开日志取消请求，退出和更换账号销毁旧状态。
 
 历史登录联调记录。`POST /api/auth/login` 返回 HTTP 429、`data.type=rate_limit_error`，固定消息为 `account temporarily locked due to too many failed attempts`；没有 `Retry-After` 或解锁时间。此响应尚未验证密码对错或取得会话，未继续重复登录、发送验证码、重置密码或修改账号安全设置。文档不记录账号和密码。
 

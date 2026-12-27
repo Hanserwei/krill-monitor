@@ -53,8 +53,6 @@
     <string name="quota_used">已用 %1$s / %2$s%3$s</string>
     <string name="quota_remaining">剩余 %1$s / %2$s%3$s</string>
     <string name="week_window">从 %1$s\n至 %2$s</string>
-    <string name="no_requests">今天还没有请求</string>
-    <string name="log_channel">%1$s　·　状态 %2$s</string>
     <string name="previous">上一页</string>
     <string name="next">下一页</string>
     <string name="page_number">第 %1$d 页</string>

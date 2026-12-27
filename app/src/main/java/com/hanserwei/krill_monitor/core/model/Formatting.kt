@@ -36,3 +36,8 @@ fun formatUsd(value: BigDecimal?, precision: AmountPrecision = AmountPrecision.B
         minimumFractionDigits = precision.digits
     }.format(amount)
 }
+
+internal fun percent(value: BigDecimal?) = value?.coerceIn(BigDecimal.ZERO, BigDecimal.ONE)
+    ?.movePointRight(2)?.setScale(1, RoundingMode.HALF_UP)?.stripTrailingZeros()?.toPlainString()?.plus("%") ?: "—"
+
+internal fun count(value: Long?) = value?.let { NumberFormat.getIntegerInstance(Locale.US).format(it) } ?: "—"

@@ -29,3 +29,10 @@ sealed interface KrillError {
     data object AuthenticationCancelled : KrillError
     data object VaultUnavailable : KrillError
 }
+
+internal data class Section<T>(val data: T? = null, val error: KrillError? = null) {
+    fun merge(result: KrillResult<T>): Section<T> = when (result) {
+        is KrillResult.Success -> Section(result.value)
+        is KrillResult.Failure -> Section(data.takeUnless { result.error == KrillError.Unauthorized }, result.error)
+    }
+}

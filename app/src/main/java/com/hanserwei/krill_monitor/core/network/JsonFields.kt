@@ -6,6 +6,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -29,26 +30,20 @@ internal fun JsonObject.decimal(name: String): BigDecimal? =
     (get(name) as? JsonPrimitive)?.content?.takeIf { it.length <= 64 }
         ?.toBigDecimalOrNull()?.takeIf { it.scale() in -32..32 }
 
-internal fun JsonObject.instant(name: String): Instant? {
+internal fun JsonObject.instant(name: String, defaultOffset: ZoneOffset = KrillTime.offset): Instant? {
     val value = text(name)?.replace(' ', 'T') ?: return null
     return try {
         OffsetDateTime.parse(value).toInstant()
     } catch (_: DateTimeParseException) {
         try {
-            LocalDateTime.parse(value).toInstant(KrillTime.offset)
+            LocalDateTime.parse(value).toInstant(defaultOffset)
         } catch (_: DateTimeParseException) {
             null
         }
     }
 }
 
-internal const val LOG_PAGE_SIZE = 20
-
-internal fun dayQuery(day: LocalDate, page: Int? = null) = buildJsonObject {
+internal fun dayQuery(day: LocalDate) = buildJsonObject {
     put("start_time", "${day}T00:00:00")
     put("end_time", "${day}T23:59:59")
-    if (page != null) {
-        put("page", page)
-        put("page_size", LOG_PAGE_SIZE)
-    }
 }

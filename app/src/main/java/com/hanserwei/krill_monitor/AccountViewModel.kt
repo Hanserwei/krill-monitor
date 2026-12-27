@@ -8,6 +8,7 @@ import com.hanserwei.krill_monitor.core.network.AccountClient
 import com.hanserwei.krill_monitor.core.network.PublicClient
 import com.hanserwei.krill_monitor.core.network.createKrillClient
 import com.hanserwei.krill_monitor.core.security.EncryptedSessionFile
+import com.hanserwei.krill_monitor.core.security.SessionState
 import com.hanserwei.krill_monitor.core.security.SessionStore
 import com.hanserwei.krill_monitor.core.settings.SitePreferences
 import com.hanserwei.krill_monitor.feature.announcements.AnnouncementRepository
@@ -16,6 +17,7 @@ import com.hanserwei.krill_monitor.feature.overview.OverviewRepository
 import java.io.File
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -27,8 +29,10 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
     val auth = AuthRepository(http, sessions, account)
     val publicClient = PublicClient(anonymous)
     val announcements = AnnouncementRepository(anonymous, site)
-    var overview: OverviewRepository? = null
-        private set
+    // A new login replaces the whole scope even when user ID and display name are unchanged.
+    class SignedInAccount(val user: SessionState.SignedIn, val overview: OverviewRepository)
+    private val activeAccount = MutableStateFlow<SignedInAccount?>(null)
+    val signedIn = activeAccount.asStateFlow()
     val restoring = MutableStateFlow(true)
     private val messages = Channel<Int>(Channel.CONFLATED)
     val notices = messages.receiveAsFlow()
@@ -36,8 +40,10 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
     init {
         sessions.onReset(publicClient::clear)
         sessions.onReset {
-            overview?.clear()
-            overview = sessions.current.user?.let { OverviewRepository(account, anonymous, site::deviceId) }
+            activeAccount.value?.overview?.clear()
+            activeAccount.value = sessions.current.user?.let {
+                SignedInAccount(it, OverviewRepository(account, anonymous, site::deviceId))
+            }
         }
         viewModelScope.launch {
             sessions.invalidations.collect { messages.trySend(R.string.session_invalidated) }

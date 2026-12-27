@@ -68,17 +68,19 @@ import com.hanserwei.krill_monitor.core.ui.WebPage
 import com.hanserwei.krill_monitor.core.ui.rememberCopyText
 import com.hanserwei.krill_monitor.core.ui.rememberOpenWebPage
 import com.hanserwei.krill_monitor.feature.analytics.AnalyticsScreen
+import com.hanserwei.krill_monitor.feature.analytics.LogQuery
 import com.hanserwei.krill_monitor.feature.announcements.AnnouncementRepository
 import com.hanserwei.krill_monitor.feature.announcements.AnnouncementsScreen
-import com.hanserwei.krill_monitor.feature.auth.AuthScreen
 import com.hanserwei.krill_monitor.feature.auth.AuthRepository
+import com.hanserwei.krill_monitor.feature.auth.AuthScreen
 import com.hanserwei.krill_monitor.feature.keys.KeysScreen
-import com.hanserwei.krill_monitor.feature.overview.OverviewScreen
 import com.hanserwei.krill_monitor.feature.overview.OverviewRepository
+import com.hanserwei.krill_monitor.feature.overview.OverviewScreen
 import com.hanserwei.krill_monitor.feature.profile.AboutScreen
 import com.hanserwei.krill_monitor.feature.profile.LicenseScreen
 import com.hanserwei.krill_monitor.feature.profile.ProfileScreen
 import com.hanserwei.krill_monitor.feature.status.StatusScreen
+import java.time.Instant
 
 @Composable
 internal fun KrillApp(
@@ -97,7 +99,7 @@ internal fun KrillApp(
     val stack = rememberSerializable(serializer = NavBackStackSerializer(Route.serializer())) {
         NavBackStack<Route>(Route.Home(Tab.Overview))
     }
-    val navigator = remember(stack) { Navigator(stack) }
+    val navigator = remember(stack, overview) { Navigator(stack) }
     val current = stack.last()
     LaunchedEffect(current, session) {
         if (current == Route.Login && session is SessionState.SignedIn) navigator.back()
@@ -195,13 +197,22 @@ internal fun KrillApp(
                                 snackbar = snackbar,
                                 openWebPage = openWebPage,
                                 onLogin = login,
-                                onAnalytics = { navigator.select(Tab.Analytics) },
+                                onAnalytics = { day ->
+                                    if (day == null) navigator.select(Tab.Analytics)
+                                    else navigator.openLogs(LogQuery.overview(day, Instant.now()))
+                                },
                                 onKeys = { navigator.select(Tab.Keys) },
                                 onStatus = { navigator.select(Tab.Status) },
                             )
                         }
-                        Tab.Analytics -> key(overview) { AnalyticsScreen(overview, login) }
-                        Tab.Keys -> key(session) { KeysScreen(requireLogin, vault, snackbar) }
+                        Tab.Analytics -> if (home == current) key(overview) {
+                            AnalyticsScreen(overview?.analytics, navigator.initialLogs, login)
+                        }
+                        Tab.Keys -> key(overview) {
+                            KeysScreen(requireLogin, vault, snackbar, overview?.analytics) { tokenId ->
+                                navigator.openLogs(LogQuery.today(Instant.now(), tokenId))
+                            }
+                        }
                         Tab.Status -> key(session) {
                             StatusScreen(
                                 client = publicClient,

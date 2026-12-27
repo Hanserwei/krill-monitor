@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.hanserwei.krill_monitor.core.designsystem.KrillTheme
+import com.hanserwei.krill_monitor.core.security.SessionState
 import com.hanserwei.krill_monitor.core.security.createVault
 import com.hanserwei.krill_monitor.core.settings.AppearancePreferences
 import com.hanserwei.krill_monitor.core.settings.SitePreferences
@@ -55,7 +56,7 @@ class MainActivity : ComponentActivity() {
             val model = viewModel { AppearanceViewModel(AppearancePreferences(applicationContext.appearanceStore)) }
             val settings by model.appearance.collectAsStateWithLifecycle()
             val restoring by account.restoring.collectAsStateWithLifecycle()
-            val session by account.sessions.state.collectAsStateWithLifecycle()
+            val signedIn by account.signedIn.collectAsStateWithLifecycle()
             val appearance = settings
             val systemDark = isSystemInDarkTheme()
             val dark = appearance?.isDark(systemDark) ?: systemDark
@@ -75,12 +76,12 @@ class MainActivity : ComponentActivity() {
                         account.notices.collect { snackbar.showSnackbar(getString(it)) }
                     }
                     KrillApp(
-                        session = session,
+                        session = signedIn?.user ?: SessionState.Guest,
                         onSignOut = account::signOut,
                         auth = account.auth,
                         publicClient = account.publicClient,
                         announcements = account.announcements,
-                        overview = account.overview,
+                        overview = signedIn?.overview,
                         vault = vault,
                         appearance = appearance,
                         onModeChange = model::setMode,

@@ -6,6 +6,7 @@ import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.security.SessionState
 import com.hanserwei.krill_monitor.envelope
+import com.hanserwei.krill_monitor.feature.analytics.LogQuery
 import com.hanserwei.krill_monitor.json
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -155,10 +156,11 @@ class RepositoryTest {
 
     @Test
     fun todayLogsUseBoundedPagesAndSharedCooldown() = runTest {
-        val day = LocalDate.parse("2026-12-27")
+        val filter = LogQuery.today(Instant.parse("2026-12-27T09:00:00Z"))
         val calls = AtomicInteger()
         TestServices { request ->
             if (request.url.encodedPath == "/api/auth/me") return@TestServices respond(envelope(ME))
+            if (request.url.encodedPath == "/api/request-logs/stats") return@TestServices respond(envelope(reply(request.url.encodedPath)))
             assertEquals("/api/request-logs", request.url.encodedPath)
             val query = request.json()
             assertEquals(JsonPrimitive("2026-12-27T00:00:00"), query["start_time"])
@@ -166,12 +168,12 @@ class RepositoryTest {
             if (calls.incrementAndGet() > 1) return@TestServices respond("", HttpStatusCode.TooManyRequests)
             respond(envelope("""{"page":1,"total":22,"items":[{"request_time":"2026-12-26T16:00:00Z","model":"X"}]}"""))
         }.use { service ->
-            val repository = service.signedIn()
-            val page = (repository.logs(day, 1, false) as KrillResult.Success).value
+            val repository = service.signedIn().analytics
+            val page = requireNotNull(repository.logs(filter, 1).data?.page?.data)
             assertEquals("X", page.rows.single().model)
             assertNull(page.rows.single().cost)
-            assertTrue(repository.logs(day, 2, false) is KrillResult.Failure)
-            assertTrue(repository.logs(day, 1, true) is KrillResult.Failure)
+            assertTrue(repository.logs(filter, 2).data?.page?.error is KrillError.RateLimited)
+            assertTrue(repository.logs(filter, 1).data?.page?.error is KrillError.RateLimited)
             assertEquals(2, calls.get())
         }
     }
