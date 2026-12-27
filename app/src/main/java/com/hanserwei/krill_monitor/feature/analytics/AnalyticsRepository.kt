@@ -6,9 +6,7 @@ import com.hanserwei.krill_monitor.core.model.KrillTime
 import com.hanserwei.krill_monitor.core.model.Section
 import com.hanserwei.krill_monitor.core.network.AccountClient
 import com.hanserwei.krill_monitor.core.network.RequestCache
-import com.hanserwei.krill_monitor.core.network.asObject
-import com.hanserwei.krill_monitor.core.network.id
-import com.hanserwei.krill_monitor.core.network.text
+import com.hanserwei.krill_monitor.feature.keys.KeysRepository
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -38,6 +36,7 @@ internal class AnalyticsRepository(
     private val identity: RequestCache<Unit>,
     clock: TimeSource,
     private val now: () -> Instant,
+    private val keys: KeysRepository,
 ) {
     private val statistics = RequestCache<UsageStats>(Duration.ZERO, clock)
     private val deductions = RequestCache<Charges>(Duration.ZERO, clock)
@@ -45,10 +44,9 @@ internal class AnalyticsRepository(
     private val plans = RequestCache<List<PlanUsage>>(Duration.ZERO, clock)
     private val entries = RequestCache<LogPage>(Duration.ZERO, clock)
     private val names = RequestCache<List<String>>(5.minutes, clock)
-    private val keys = RequestCache<List<KeyOption>>(5.minutes, clock)
 
     fun clear() {
-        listOf(statistics, deductions, models, plans, entries, names, keys).forEach { it.clear() }
+        listOf(statistics, deductions, models, plans, entries, names).forEach { it.clear() }
     }
 
     private suspend fun <T> verified(load: suspend () -> T): KrillResult<T> {
@@ -85,21 +83,22 @@ internal class AnalyticsRepository(
     suspend fun logs(query: LogQuery, page: Int, summary: UsageStats? = null) = verified {
         coroutineScope {
             val list = async {
-                entries.get { account.postOnce("/api/request-logs", query.body(page)) { logPage(it, page) } }
+                entries.get {
+                    account.postOnce("/api/request-logs", query.body(page)) {
+                        val logs = logPage(it, page)
+                        require(query.tokenId == null || logs.rows.none { row -> row.tokenId != null && row.tokenId != query.tokenId })
+                        logs
+                    }
+                }
             }
             val totals = summary?.let { Section(it) } ?: stats(query.body()).section()
             LogReport(list.await().section(), totals)
         }
     }.section()
 
-    private suspend fun readKeys() = keys.get {
-        account.get("/api/tokens") { data ->
-            require(data is JsonArray)
-            data.mapNotNull {
-                val token = it.asObject()
-                token.id()?.let { id -> KeyOption(id, token.text("name")) }
-            }
-        }
+    private suspend fun readKeys() = when (val result = keys.list()) {
+        is KrillResult.Success -> KrillResult.Success(result.value.map { KeyOption(it.id, it.name) })
+        is KrillResult.Failure -> result
     }
 
     suspend fun keyOptions(): Section<List<KeyOption>> = when (val result = verified { readKeys() }) {
@@ -107,7 +106,7 @@ internal class AnalyticsRepository(
         is KrillResult.Success -> result.value.section()
     }
 
-    suspend fun options() = verified {
+    suspend fun options(includeKeys: Boolean = true) = verified {
         coroutineScope {
             val models = async {
                 names.get {
@@ -118,7 +117,7 @@ internal class AnalyticsRepository(
                     }
                 }
             }
-            val tokens = readKeys()
+            val tokens = if (includeKeys) readKeys() else KrillResult.Success(emptyList())
             FilterOptions(models.await().section(), tokens.section())
         }
     }.section()

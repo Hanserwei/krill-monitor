@@ -60,6 +60,7 @@ import java.time.format.DateTimeFormatter
 internal fun LogFilterSheet(
     repository: AnalyticsRepository,
     query: LogQuery,
+    fixedKey: Boolean,
     onDismiss: () -> Unit,
     apply: (LogQuery) -> Unit,
 ) {
@@ -72,7 +73,7 @@ internal fun LogFilterSheet(
     var protocol by remember { mutableStateOf(query.protocol) }
     var status by remember { mutableStateOf(query.status) }
     var result by remember { mutableStateOf<Section<FilterOptions>?>(null) }
-    LaunchedEffect(repository) { result = repository.options() }
+    LaunchedEffect(repository) { result = repository.options(includeKeys = !fixedKey) }
     val options = result?.data
     val invalidKey = token.isNotEmpty() && (token.toLongOrNull() ?: 0) <= 0
     val reversed = preset == null && start > end
@@ -124,23 +125,25 @@ internal fun LogFilterSheet(
                     edit = { model = it.take(512) },
                 )
                 ReadIssue(stringResource(R.string.model), options?.models?.error)
-                MenuField(
-                    R.string.api_key_id, token, options?.keys?.data.orEmpty(),
-                    { key -> listOfNotNull("#" + key.id, key.name).joinToString("  ") },
-                    { token = it?.id?.toString().orEmpty() },
-                    edit = { if (it.length <= 19 && it.all { c -> c in '0'..'9' }) token = it },
-                    numeric = true,
-                )
-                if (invalidKey) Text(stringResource(R.string.invalid_key_id), color = MaterialTheme.colorScheme.error)
-                ReadIssue(stringResource(R.string.api_key), options?.keys?.error)
-                Column {
-                    Text(stringResource(R.string.charge_source), style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf(null) + ChargeType.entries).forEach { option ->
-                            FilterChip(
-                                selected = charge == option, onClick = { charge = option },
-                                label = { Text(stringResource(option?.label ?: R.string.all)) },
-                            )
+                if (!fixedKey) {
+                    MenuField(
+                        R.string.api_key_id, token, options?.keys?.data.orEmpty(),
+                        { key -> listOfNotNull("#" + key.id, key.name).joinToString("  ") },
+                        { token = it?.id?.toString().orEmpty() },
+                        edit = { if (it.length <= 19 && it.all { c -> c in '0'..'9' }) token = it },
+                        numeric = true,
+                    )
+                    if (invalidKey) Text(stringResource(R.string.invalid_key_id), color = MaterialTheme.colorScheme.error)
+                    ReadIssue(stringResource(R.string.api_key), options?.keys?.error)
+                    Column {
+                        Text(stringResource(R.string.charge_source), style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            (listOf(null) + ChargeType.entries).forEach { option ->
+                                FilterChip(
+                                    selected = charge == option, onClick = { charge = option },
+                                    label = { Text(stringResource(option?.label ?: R.string.all)) },
+                                )
+                            }
                         }
                     }
                 }
@@ -162,7 +165,7 @@ internal fun LogFilterSheet(
                     onClick = {
                         choosePeriod(LogPreset.Today)
                         model = ""
-                        token = ""
+                        if (!fixedKey) token = ""
                         charge = null
                         protocol = null
                         status = null

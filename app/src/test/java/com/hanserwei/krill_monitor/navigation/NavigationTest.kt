@@ -33,6 +33,15 @@ class NavigationTest {
     }
 
     @Test
+    fun keyDetailStacksOnceAndBackReturnsToTheKeyList() {
+        navigator.select(Tab.Keys)
+        repeat(2) { navigator.open(Route.KeyDetail) }
+        assertEquals(listOf(root, Route.Home(Tab.Keys), Route.KeyDetail), stack)
+        navigator.back()
+        assertEquals(Route.Home(Tab.Keys), stack.last())
+    }
+
+    @Test
     fun loginAndDocumentsReturnToTheirCaller() {
         navigator.select(Tab.Keys)
         navigator.open(Route.Login)

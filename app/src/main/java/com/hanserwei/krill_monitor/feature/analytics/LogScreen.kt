@@ -54,7 +54,15 @@ import com.hanserwei.krill_monitor.core.ui.ReadIssue
 import java.time.Instant
 
 @Composable
-internal fun LogScreen(repository: AnalyticsRepository, query: LogQuery, onQuery: (LogQuery) -> Unit) {
+internal fun LogScreen(
+    repository: AnalyticsRepository,
+    query: LogQuery,
+    fixedTokenId: Long? = null,
+    onRefresh: () -> Unit = {},
+    metrics: (@Composable (UsageStats?) -> Unit)? = null,
+    onQuery: (LogQuery) -> Unit,
+) {
+    require(fixedTokenId == null || query.tokenId == fixedTokenId)
     // A midnight tick only updates the chip label. The page and its request stay pinned.
     var day by remember { mutableStateOf(KrillTime.day(Instant.now())) }
     OnBeijingDay { day = it }
@@ -62,10 +70,11 @@ internal fun LogScreen(repository: AnalyticsRepository, query: LogQuery, onQuery
     var refresh by remember { mutableIntStateOf(0) }
     val apply: (LogQuery) -> Unit = {
         filtering = false
-        if (query == it) refresh++ else onQuery(it)
+        val next = if (fixedTokenId == null) it else it.copy(tokenId = fixedTokenId, charge = null)
+        if (query == next) refresh++ else onQuery(next)
     }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        ActiveFilters(query, query.presetOn(day), open = { filtering = true }, apply = apply)
+        ActiveFilters(query, query.presetOn(day), fixedTokenId != null, open = { filtering = true }, apply = apply)
         // No page, summary or detail sheet survives a filter change. Cancel even a pending /me.
         key(query, refresh) {
             var page by remember { mutableIntStateOf(1) }
@@ -84,7 +93,12 @@ internal fun LogScreen(repository: AnalyticsRepository, query: LogQuery, onQuery
                 val logs = report?.page?.data
                 PullToRefreshBox(
                     isRefreshing = result == null && refresh > 0 && page == 1,
-                    onRefresh = { if (result != null) apply(query.refreshed(Instant.now())) },
+                    onRefresh = {
+                        if (result != null) {
+                            onRefresh()
+                            apply(query.refreshed(Instant.now()))
+                        }
+                    },
                     modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
                 ) {
                     LazyColumn(
@@ -99,7 +113,12 @@ internal fun LogScreen(repository: AnalyticsRepository, query: LogQuery, onQuery
                             )
                         }
                         if (result == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                        summary?.let { stats -> item { LogSummary(stats, expanded) { expanded = !expanded } } }
+                        if (metrics != null) {
+                            item { metrics(summary) }
+                            item { Text(stringResource(R.string.request_logs), style = MaterialTheme.typography.titleMedium) }
+                        } else {
+                            summary?.let { stats -> item { LogSummary(stats, expanded) { expanded = !expanded } } }
+                        }
                         if (result?.error != null || report?.page?.error != null || report?.summary?.error != null) {
                             item {
                                 Column {
@@ -133,11 +152,14 @@ internal fun LogScreen(repository: AnalyticsRepository, query: LogQuery, onQuery
             }
         }
     }
-    if (filtering) LogFilterSheet(repository, query.copy(preset = query.presetOn(day)), onDismiss = { filtering = false }, apply = apply)
+    if (filtering) LogFilterSheet(
+        repository, query.copy(preset = query.presetOn(day)), fixedTokenId != null,
+        onDismiss = { filtering = false }, apply = apply,
+    )
 }
 
 @Composable
-private fun ActiveFilters(query: LogQuery, preset: LogPreset?, open: () -> Unit, apply: (LogQuery) -> Unit) {
+private fun ActiveFilters(query: LogQuery, preset: LogPreset?, fixedKey: Boolean, open: () -> Unit, apply: (LogQuery) -> Unit) {
     Row(
         Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -159,7 +181,7 @@ private fun ActiveFilters(query: LogQuery, preset: LogPreset?, open: () -> Unit,
                 }
             }
             query.model?.let { RemovableFilter(it) { apply(query.copy(model = null)) } }
-            query.tokenId?.let {
+            if (!fixedKey) query.tokenId?.let {
                 RemovableFilter(stringResource(R.string.key_id, it)) { apply(query.copy(tokenId = null)) }
             }
             query.charge?.let { RemovableFilter(stringResource(it.label)) { apply(query.copy(charge = null)) } }

@@ -125,6 +125,14 @@ internal data class LogQuery(
         fun today(now: Instant, tokenId: Long? = null) =
             LogQuery(LogPreset.Today.range(now), LogPreset.Today, tokenId = tokenId)
 
+        fun keyDetail(id: Long, now: Instant): LogQuery {
+            val current = beijingTime(now)
+            return LogQuery(
+                TimeRange(current.minusDays(1).withSecond(0), current.toLocalDate().atTime(23, 59, 59)),
+                tokenId = id,
+            )
+        }
+
         fun overview(day: LocalDate, now: Instant): LogQuery =
             if (KrillTime.day(now) == day) today(now)
             else LogQuery(TimeRange(day.atStartOfDay(), day.atTime(23, 59, 59)))

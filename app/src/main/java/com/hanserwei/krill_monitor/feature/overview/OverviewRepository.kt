@@ -10,6 +10,7 @@ import com.hanserwei.krill_monitor.core.network.dayQuery
 import com.hanserwei.krill_monitor.feature.analytics.AnalyticsRepository
 import com.hanserwei.krill_monitor.feature.analytics.Charges
 import com.hanserwei.krill_monitor.feature.analytics.UsageStats
+import com.hanserwei.krill_monitor.feature.keys.KeysRepository
 import io.ktor.client.HttpClient
 import java.time.Instant
 import java.time.LocalDate
@@ -55,7 +56,8 @@ internal class OverviewRepository(
     private val routes = cache<Map<String, String>>()
     private val cards = cache<List<ResetCard>>()
     private val gifts = cache<Gifts>()
-    val analytics = AnalyticsRepository(account, identity, clock, now)
+    val keys = KeysRepository(account, clock)
+    val analytics = AnalyticsRepository(account, identity, clock, now, keys)
     private val lock = Mutex()
     private val writes = Mutex()
     private val mutable = MutableStateFlow(OverviewState(KrillTime.day(now())))
@@ -64,6 +66,7 @@ internal class OverviewRepository(
     fun clear() {
         listOf(identity, stats, split, wallet, plans, routes, cards, gifts).forEach { it.clear() }
         analytics.clear()
+        keys.clear()
         mutable.value = OverviewState(KrillTime.day(now()))
     }
 

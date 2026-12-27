@@ -153,7 +153,9 @@ internal suspend fun <T> HttpClient.requestJson(
     decode: (JsonElement) -> T,
 ): KrillResult<T> = withContext(Dispatchers.IO) {
     require(path.startsWith("/api/"))
-    val content = if (method == HttpMethod.Post) JsonBody(body?.toString().orEmpty().encodeToByteArray()) else null
+    val content = if (method == HttpMethod.Post || method == HttpMethod.Put) {
+        JsonBody(body?.toString().orEmpty().encodeToByteArray())
+    } else null
     try {
         prepareKrillRequest(SITE + path, token) {
             this.method = method
@@ -169,6 +171,8 @@ internal suspend fun <T> HttpClient.requestJson(
                 response.status == HttpStatusCode.TooManyRequests ->
                     KrillResult.Failure(response.rateLimit(limit))
                 !response.status.isSuccess() -> KrillResult.Failure(KrillError.Http(response.status.value))
+                response.status == HttpStatusCode.NoContent && method in listOf(HttpMethod.Delete, HttpMethod.Put) ->
+                    KrillResult.Success(decode(JsonNull))
                 else -> {
                     val text = response.boundedText(limit)
                         ?: return@execute KrillResult.Failure(KrillError.ResponseTooLarge)

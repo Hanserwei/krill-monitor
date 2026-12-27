@@ -111,7 +111,6 @@
     <string name="trace_id">追踪 ID</string>
     <string name="upload_bytes">请求体大小（字节）</string>
     <string name="decoded_bytes">解压后大小（字节）</string>
-    <string name="key_logs">按账号密钥查看日志</string>
     <string name="no_account_keys">此账号暂无 API Key</string>
     <string name="tps">TPS</string>
     <string-array name="effort_levels">

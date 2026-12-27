@@ -2,7 +2,7 @@
 
 本文依据 Superba 上游源码的固定版本 [`3ecc0db00f0b536ee070d6cb1c56e01566b3115a`](https://github.com/krill-lab/superba/tree/3ecc0db00f0b536ee070d6cb1c56e01566b3115a) 整理，是客户端使用方式的记录，不是服务端协议保证。末尾记录了实际只读联调结果；权限与统计归属仍需以服务端契约为准。
 
-> 新版概览、公告和统计使用下文的官网接口。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
+> 新版概览、公告、统计和密钥使用下文的官网接口。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
 
 ## 个人中心与系统公告（2026-12-27 复核）
 
@@ -184,7 +184,7 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 [官网日志页](https://www.krill-code.com/app/logs)将列表与汇总分开查询。Android 先调用 `GET /api/auth/me`，再对 `POST /api/request-logs` 与 `POST /api/request-logs/stats` 使用相同的筛选。仅列表附加从 1 开始的 `page` 和 `page_size=20`。翻页复用同次查询成功取得的汇总。汇总不可用时保留列表。
 
 - 日期时间为 UTC+8 的本地字符串，精确到秒。今日、近 7 天及近 30 天从首日零点开始，结束时间固定在查询时刻。自定义时间可选到分钟，选择结束分钟时包含最后一秒。跨过北京时间午夜翻页不改变范围。下拉刷新或重新应用相对时间会更新范围。
-- `GET /api/models` 返回模型名数组，`GET /api/tokens` 仅提取 `id` 和 `name`，同一会话内缓存 5 分钟。筛选发送 `model` 和数字 `token_id`。密钥页跳转不读取密钥明文。
+- `GET /api/models` 返回模型名数组，密钥选项从 `GET /api/tokens` 的列表中仅提取 `id` 和 `name`。同一会话内缓存 5 分钟，写入密钥后重新读取列表。筛选发送 `model` 和数字 `token_id`。密钥页跳转不读取密钥明文。
 - `charge_type` 可选 `plan` 或 `balance`。移动端的 `status` 数字筛选值为 1 成功、0 异常、400 参数错误、451 审核拦截、102 连接中。列表按原始 HTTP 状态着色。
 - `method` 编号 1 至 7 依次为 Anthropic、Completion、Responses、远程压缩、OpenAI 生图、OpenAI 图生图、视频生成。9 至 15 依次为联网搜索、语音合成、语音转写、实时通话、上下文管理、后台压缩、音效生成。未知协议保留编号。传输方式 `transport=2` 标为 WS，`reasoning_effort=6` 对应 Max。
 - 输入、输出、缓存读、缓存写和思考分别取 `input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens` 和 `reasoning_tokens`。整体 TPS 取 `overall_tps`。单条优先取 `tps`，缺失时按官网规则用输出量与首字后的耗时计算，退回总耗时时以 ≈ 标记。
@@ -195,30 +195,43 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 
 客户端将已确认的锁定响应映射为明确中文提示；普通 429 无时间头时不显示“60 秒后重试”。内部默认 60 秒仅防重复请求，不是服务端解锁承诺；有有效 Retry-After 时标为服务端重试建议。密码、验证码发送和验证码校验分别保留本地冷却，避免客户端将一个入口的限制强加到另一入口；这不代表服务端允许绕过锁定。官网未公开锁定持续时间。
 
-## Android Key 管理与本地保存
+## API Keys 与本机保存（2026-12-27 复核）
 
-官网公开 [TokensPage](https://www.krill-code.com/assets/TokensPage-BexHU5PR.js) 与 [API 包装](https://www.krill-code.com/assets/api-BxSlaCyP.js) 定义以下个人账号接口，均使用现有账号 Bearer JWT，不使用 API Key 登录：
+核对[官网密钥页](https://www.krill-code.com/app/keys)发布的 [TokensPage](https://www.krill-code.com/assets/TokensPage-D4K8c0JF.js)、[TokenDetailPage](https://www.krill-code.com/assets/TokenDetailPage-cnzcq1NB.js)、[统计卡片](https://www.krill-code.com/assets/RequestLogsStatsOverview-TVWMcoAj.js)和 [API 包装](https://www.krill-code.com/assets/api-32Yh6QFR.js)。本次只读取公开前端资源，没有使用真实账号或提交写请求。以下为个人账号 JWT 接口。历史授权联调曾确认创建返回 HTTP 200、正整数 `item.id`、`allow_balance_fallback=true` 和 `ip_whitelist_disabled=false`，其他默认值与业务拒绝条件以服务端为准。
 
-| 操作 | 请求 | 响应 `data` |
-| --- | --- | --- |
-| 列表 | `GET /api/tokens` | 数组，含 `id`、`name`、`token_prefix`、`created_at`、`last_used_at`、`revoked_at` |
-| 创建 | `POST /api/tokens`，`{"name":"CI"}`，空名为 `null` | `{item, token}`，完整 `token` 仅返回一次 |
-| 重命名 | `PUT /api/tokens/{id}`，`{"name":"CI"}` | 更新后的列表项 |
-| 轮换 | `POST /api/tokens/{id}/rotate`，无正文 | `{item, token}`；旧值立即失效 |
-| 撤销 | `DELETE /api/tokens/{id}` | 不依赖返回正文，撤销不可恢复 |
-| 永久删除 | `DELETE /api/tokens/{id}/destroy` | 不依赖返回正文 |
+### 列表与时间窗口
 
-在用户授权下，已通过官网表单创建一个测试 Key。创建响应为 HTTP 200、`{success, code, data:{item, token}}`，`item.id` 为正整数。实际默认 `allow_balance_fallback=true`、`ip_whitelist_disabled=false`；创建后的渠道及扣费设置可以不保存直接关闭。应用支持独立渠道编辑，余额扣费、消费限额及 IP 白名单仍保留现有配置；完整 Key、登录凭据及真实账号响应不写入仓库。
+- `GET /api/tokens` 无时间范围或分页参数。个人版 `listTokens()` 不传参，可选的企业参数只影响请求头。响应 `data` 为数组，含 `id, name, token_prefix, created_at, last_used_at, revoked_at` 和下述配置字段。
+- `POST /api/request-logs/token-usage` 的 JSON 正文为 `{"window":"all"}`。全部、近 30 天、近 7 天、今日分别传 `all`、`30d`、`7d`、`today`，时间边界由服务端决定。切换窗口只需更新用量。
+- `data.items[]` 按 `token_id` 与列表 ID 对齐，使用 `cost_usd, request_count, total_tokens`。官网以完整列表长度作为总 Key 数，遍历列表合计三项用量，包含已撤销项，不随本机搜索改变。成功返回的用量列表里未出现的 Key 计零，查询失败时显示未知或明确标注同一窗口的旧数据。
 
-创建与轮换不自动重试；Android 同时关闭 OkHttp 连接重试，并将这两个 POST 的正文标为一次性，避免 `503 + Retry-After: 0` 再次发送。超时或响应无法确认时提示操作可能已生效，先刷新列表。新值先保存成功才提示“已加密保存在本机”，保存失败在当前会话保留待保存值并允许重试，避免重复创建；轮换未保存时禁止访问已失效的旧副本。查看和复制分别触发新的系统认证；取消不披露、不复制、不删数据，进入后台立即取消认证任务并清除明文。
+### 写入与高级配置
 
-Android 14+ 本地库按已验证 `/api/auth/me` 的用户 ID 与 Key ID 隔离。每条随机 AES-256-GCM 数据密钥由 Android Keystore RSA-OAEP 公钥封装，用户 ID 与 Key ID 作为附加认证数据；解包必须使用 `BiometricPrompt.CryptoObject` 认证过的私钥操作，支持强生物识别或设备锁屏凭据。不使用账号会话存储密钥，不提供无认证降级。会话和密钥库密文保存在 `noBackupFilesDir`，显式排除云备份和设备迁移；退出仅关闭明文，保留各账号密文。
+| 操作 | 请求与语义 |
+| --- | --- |
+| 创建 | `POST /api/tokens`，`{"name":"CI"}`，去空白后空名传 `null`。返回 `data.{item, token}`，明文只返回一次。 |
+| 轮换 | `POST /api/tokens/{id}/rotate`，空正文，返回同创建，旧值立即失效。 |
+| 重命名 | `PUT /api/tokens/{id}`，只传 `name`，空名传 `null`。返回更新后的列表项。 |
+| 撤销、永久删除 | 分别为 `DELETE /api/tokens/{id}`、`DELETE /api/tokens/{id}/destroy`。不依赖返回的 data。 |
+| 渠道 | `GET /api/my/channels` 返回数组，使用 `id, name, default_routed, billing_multiplier`。已有 Key 用 `GET /api/tokens/{id}/channels` 读取 `data.channel_ids`，空数组回显默认渠道。保存用 `PUT /api/tokens/{id}/channels`，正文为 `{"provider_ids":[101,102]}`。允许空数组，不能据此认定禁用全部渠道。 |
+| 余额与 IP | 编辑时 `PUT /api/tokens/{id}` 携带原 `name`、布尔 `allow_balance_fallback` 和 `ip_whitelist_disabled`。仅改动白名单时传 `ip_whitelist`。网页新建后设置发送名称、余额开关和白名单，渠道单独保存。 |
+| 消费限额 | 未撤销、无 `enterprise_id` 的个人 Key 有变动时单独 `PUT /api/tokens/{id}/spend-limits`，同时发送 `daily_limit_usd` 和 `monthly_limit_usd`，如 `{"daily_limit_usd":"1.50","monthly_limit_usd":null}`。留空传 `null`，其余为大于 0 且不超过 1,000,000 的美元十进制字符串。列表项的 `daily_spend_usd, monthly_spend_usd` 为已用。按 UTC+8 自然日、自然月合计套餐与余额消费，达限后拒绝新请求。 |
 
-## Key 渠道配置
+官网新增勾选时若与已选项冲突，拒绝新增并提示先取消已有选项。精确名称分两组，第一组为「国产模型官渠」「阿里云直连」，第二组为「Max 官渠」「Kiro 渠道」「Max 官渠高可用」「Anthropic 官key」。读取时保留现有冲突和目录外的已选 ID，取消勾选不受限。
 
-- `GET /api/my/channels` 的 `data` 为数组，使用 `id`、`name`、`default_routed`、`billing_multiplier`；`GET /api/tokens/{id}/channels` 读取 `data.channel_ids`。保存只调用 `PUT /api/tokens/{id}/channels`，正文为 `{"provider_ids":[101,102]}`，不附带余额、IP、名称或限额字段。
-- 新 Key 必须先完成本机加密保存，再显示默认渠道选择；卡片整行可多选，以颜色和“已选”标记显示选择状态，保留复选语义供无障碍使用。选择“保存并查看 Key”或“跳过并查看 Key”后直接调用系统认证，成功后展示刚创建的 Key；取消认证不显示，已有 Key 的渠道保存不触发查看。保存渠道失败保留草稿和新建流程，不重复创建 Key。已有 Key 返回空数组时按官网回显默认渠道；允许保存空数组，但不能把它标为“禁用所有渠道”。当前目录中不存在的已选 ID 会保留，避免覆盖未知配置。
-- 新增勾选时按官网精确名称执行互斥：`国产模型官渠` 与 `阿里云直连`；`Max 官渠`、`Kiro 渠道`、`Max 官渠高可用`、`Anthropic 官key` 同组互斥。读取已有配置时不擅自修正冲突。离页或会话失效关闭编辑器，迟到响应不重新弹出。
+白名单用逗号分隔 IPv4、IPv6 或 CIDR，去重并以逗号和空格连接后最多 200 字符。普通 Key 留空不限。`ip_whitelist_grey=true` 时，未开启「允许任意 IP」必须填白名单，关闭保护需二次确认，写入 `ip_whitelist_disabled=true`。不主动清空已存的地址。
+
+### 单 Key 详情
+
+- `/app/keys/:id` 从列表按 ID 读取名称和前缀。官网默认从北京时间当前时刻往前 24 小时所在分钟至当日 23:59:59。模型、接入点与日志页共用来源。
+- `POST /api/request-logs` 与 `POST /api/request-logs/stats` 均固定数字 `token_id`，使用相同的 `start_time, end_time, model, status, method` 筛选。只有列表带 `page, page_size=20`。汇总直接读取 `total_requests, success_requests, failed_requests, rpm, tpm, total_tokens, total_cost_usd`，速率不从本页条数估算。
+- 活跃订阅每日消耗来自独立的 `GET /api/subscription/daily-quota/active`，属于整个账号，不传 Key 或日志筛选。按 `data.subscriptions[].subscription_id, plan_name` 分组，`items[]` 按 `date` 排序，每个额度日的消耗为 `used_usd + forwarded_used_usd`（含结转），无结转时按 0 计。官网默认展示最近 5 个日期，可查看更早数据。Android 卡片显示最近额度日合计与最近 5 个日期的趋势，点按查看全部逐日、逐订阅明细。
+
+### Android 安全流程
+
+创建和轮换复用一次性 POST，关闭 OkHttp 连接重试，禁止重放空正文及非空正文。超时或无法确认结果时先刷新列表核对。保存失败时仅在当前会话内存中保留临时加密的待保存值，重试不重复发送 POST。轮换前隔离旧密文，只有服务端明确拒绝时才恢复本次隔离的副本。撤销或永久删除成功后移除对应的本机副本。成功保存后再进入渠道设置，「保存并查看 Key」和「跳过并查看 Key」均需重新认证。配置写入相互独立，某一步失败时可能已有部分设置生效。
+
+Android 14+ 本机保险库按已验证的用户 ID 和 Key ID 隔离。AES-256-GCM 数据密钥由 Android Keystore RSA-OAEP 公钥封装，必须由 `BiometricPrompt.CryptoObject` 认证过的私钥解包。每次查看、复制独立认证，取消不披露。退到后台取消认证并清空可见明文。会话和保险库密文位于 `noBackupFilesDir`，退出账号保留已保存密文。
 
 ## 公开渠道状态
 

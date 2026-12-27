@@ -64,6 +64,7 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
     }
 
     override fun onCleared() {
+        activeAccount.value?.overview?.clear()
         http.close()
         anonymous.close()
     }

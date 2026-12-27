@@ -11,6 +11,7 @@ internal enum class Tab { Overview, Analytics, Keys, Status, Profile }
 @Serializable
 internal sealed interface Route : NavKey {
     @Serializable data class Home(val tab: Tab) : Route
+    @Serializable data object KeyDetail : Route
     @Serializable data object Login : Route
     @Serializable data object Announcements : Route
     @Serializable data object About : Route

@@ -59,6 +59,8 @@ internal data class UsageStats(
     val tokens: TokenCounts,
     val tps: BigDecimal?,
     val trend: List<TrendBucket>?,
+    val rpm: BigDecimal?,
+    val tpm: BigDecimal?,
 )
 
 internal data class UsageWindow(val period: UsagePeriod, val range: TimeRange) {
@@ -107,6 +109,7 @@ internal fun usageStats(data: JsonElement, window: UsageWindow? = null) = with(d
         },
         tokenCounts(), decimal("overall_tps"),
         window?.let { (get("trend") as? JsonArray)?.aggregate(it) },
+        decimal("rpm"), decimal("tpm"),
     )
 }
 

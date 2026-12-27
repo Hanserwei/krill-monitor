@@ -61,7 +61,6 @@
     <string name="usage_locked">登录后可按北京时间（UTC+8）查看每日费用、请求数和 Token 用量。</string>
     <string name="keys_title">密钥管理</string>
     <string name="keys_locked">登录后可管理账户的 API 密钥。查看本机保存的密钥需要系统认证。</string>
-    <string name="keys_empty">此账号在本机还没有保存的密钥。</string>
     <string name="vault_view">查看密钥</string>
     <string name="vault_hide">隐藏密钥</string>
     <string name="vault_copy">复制密钥</string>

@@ -4,6 +4,7 @@ import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,6 +62,37 @@ internal class LocalKeyVault(
 
     private fun VaultKey.file() = File(directory, "$userId/$keyId.bin")
 
+    private fun VaultKey.blocked() = File(directory, "$userId/$keyId.blocked")
+
+    // Move the old ciphertext out of the readable namespace BEFORE sending a rotation.
+    // Even a process death or a timeout cannot expose the old value as the new one.
+    suspend fun beginRotation(keyId: Long, session: Session): KrillResult<Boolean> = guarded {
+        val id = VaultKey(requireNotNull(session.user).userId, keyId)
+        writes.withLock {
+            check(session === sessions.current)
+            lock()
+            withContext(Dispatchers.IO) {
+                val path = id.file().toPath()
+                if (Files.notExists(path)) false else {
+                    Files.move(path, id.blocked().toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    true
+                }
+            }
+        }
+    }
+
+    /** Only a definitive rejection can roll back a move made by this request. */
+    suspend fun undoRotation(keyId: Long, session: Session) = guarded {
+        val id = VaultKey(requireNotNull(session.user).userId, keyId)
+        writes.withLock {
+            withContext(Dispatchers.IO) {
+                check(session === sessions.current && Files.notExists(id.file().toPath()))
+                Files.move(id.blocked().toPath(), id.file().toPath(), StandardCopyOption.ATOMIC_MOVE)
+                Unit
+            }
+        }
+    }
+
     suspend fun savedIds(): KrillResult<List<Long>> = guarded {
         val session = sessions.current
         val user = requireNotNull(session.user)
@@ -74,8 +106,8 @@ internal class LocalKeyVault(
     }
 
     /** Takes ownership of the supplied buffer, including on failure or cancellation. */
-    suspend fun save(keyId: Long, secret: CharArray): KrillResult<Unit> = try {
-        sensitive(keyId, secret) { session, id ->
+    suspend fun save(keyId: Long, secret: CharArray, owner: Session = sessions.current): KrillResult<Unit> = try {
+        sensitive(keyId, secret, owner) { session, id ->
             writes.withLock {
                 withContext(Dispatchers.IO) {
                     val publicKey = keys.publicKey(allowCreation = directory.listFiles().isNullOrEmpty())
@@ -85,6 +117,7 @@ internal class LocalKeyVault(
                     ensureActive()
                     check(session === sessions.current)
                     id.file().replaceCiphertext(record)
+                    id.blocked().delete()
                 }
             }
         }
@@ -92,14 +125,14 @@ internal class LocalKeyVault(
         secret.fill('\u0000')
     }
 
-    suspend fun remove(keyId: Long): KrillResult<Unit> = guarded {
-        val session = sessions.current
+    suspend fun remove(keyId: Long, session: Session = sessions.current): KrillResult<Unit> = guarded {
         val id = VaultKey(requireNotNull(session.user).userId, keyId)
         writes.withLock {
             lock()
             withContext(Dispatchers.IO) {
                 check(session === sessions.current)
                 Files.deleteIfExists(id.file().toPath())
+                Files.deleteIfExists(id.blocked().toPath())
             }
         }
     }
@@ -144,10 +177,10 @@ internal class LocalKeyVault(
     private suspend fun sensitive(
         keyId: Long,
         input: CharArray? = null,
+        session: Session = sessions.current,
         operation: suspend (Session, VaultKey) -> Unit,
     ): KrillResult<Unit> = guarded {
         coroutineScope {
-            val session = sessions.current
             val id = VaultKey(requireNotNull(session.user).userId, keyId)
             val job = coroutineContext.job
             synchronized(this@LocalKeyVault) {

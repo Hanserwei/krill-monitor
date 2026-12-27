@@ -23,6 +23,7 @@ internal class AccountClient(
 ) {
     /** An old form or a queued query must never be submitted as a later login. */
     fun forCurrentSession() = AccountClient(http, sessions, sessions.current)
+    val boundSession get() = requireNotNull(bound)
     val isCurrent get() = sessions.current === bound && bound.user != null
 
     suspend fun checkIdentity(): KrillResult<Unit> = get("/api/auth/me") { data ->
@@ -68,6 +69,12 @@ internal class AccountClient(
         deviceId: String? = null,
         decode: (JsonElement) -> T,
     ) = authenticated(path, HttpMethod.Post, body, deviceId, decode)
+
+    suspend fun put(path: String, body: JsonObject) =
+        authenticated(path, HttpMethod.Put, body, null) { Unit }
+
+    suspend fun delete(path: String) =
+        authenticated(path, HttpMethod.Delete, null, null) { Unit }
 
     private suspend fun <T> authenticated(
         path: String,

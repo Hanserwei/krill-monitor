@@ -39,10 +39,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,7 +75,11 @@ import com.hanserwei.krill_monitor.feature.announcements.AnnouncementRepository
 import com.hanserwei.krill_monitor.feature.announcements.AnnouncementsScreen
 import com.hanserwei.krill_monitor.feature.auth.AuthRepository
 import com.hanserwei.krill_monitor.feature.auth.AuthScreen
+import com.hanserwei.krill_monitor.feature.keys.KeyDetailScreen
+import com.hanserwei.krill_monitor.feature.keys.KeyDetailTopBar
 import com.hanserwei.krill_monitor.feature.keys.KeysScreen
+import com.hanserwei.krill_monitor.feature.keys.KeysTopBar
+import com.hanserwei.krill_monitor.feature.keys.KeysUiState
 import com.hanserwei.krill_monitor.feature.overview.OverviewRepository
 import com.hanserwei.krill_monitor.feature.overview.OverviewScreen
 import com.hanserwei.krill_monitor.feature.profile.AboutScreen
@@ -100,14 +106,17 @@ internal fun KrillApp(
         NavBackStack<Route>(Route.Home(Tab.Overview))
     }
     val navigator = remember(stack, overview) { Navigator(stack) }
+    val keys = remember(overview) { KeysUiState() }
     val current = stack.last()
     LaunchedEffect(current, session) {
         if (current == Route.Login && session is SessionState.SignedIn) navigator.back()
         if (current != Route.Home(Tab.Keys)) vault.lock()
+        if (current == Route.KeyDetail && keys.detail == null) navigator.back()
+        if (current != Route.KeyDetail) keys.detail = null
     }
     val tab = (current as? Route.Home)?.tab
     // Hold one flag across the transition from login back to the vault.
-    if (current == Route.Login || tab == Tab.Keys && session is SessionState.SignedIn) SecureWindow()
+    if (current == Route.Login || current == Route.KeyDetail || tab == Tab.Keys && session is SessionState.SignedIn) SecureWindow()
     val scroll = key(tab) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
     val openWebPage = rememberOpenWebPage(snackbar)
     val copy = rememberCopyText(snackbar)
@@ -118,7 +127,11 @@ internal fun KrillApp(
     Scaffold(
         modifier = if (tab != null) Modifier.nestedScroll(scroll.nestedScrollConnection) else Modifier,
         topBar = {
-            if (tab != null) {
+            if (tab == Tab.Keys && overview != null) {
+                KeysTopBar(keys, about)
+            } else if (current == Route.KeyDetail) {
+                KeyDetailTopBar(keys, navigator::back)
+            } else if (tab != null) {
                 LargeTopAppBar(
                     title = { Text(stringResource(tab.label)) },
                     navigationIcon = {
@@ -208,9 +221,13 @@ internal fun KrillApp(
                         Tab.Analytics -> if (home == current) key(overview) {
                             AnalyticsScreen(overview?.analytics, navigator.initialLogs, login)
                         }
-                        Tab.Keys -> key(overview) {
-                            KeysScreen(requireLogin, vault, snackbar, overview?.analytics) { tokenId ->
-                                navigator.openLogs(LogQuery.today(Instant.now(), tokenId))
+                        Tab.Keys -> if (home == current) key(overview) {
+                            CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                                KeysScreen(
+                                    keys, overview?.keys, vault, snackbar, login,
+                                    onDetail = { keys.detail = it; navigator.open(Route.KeyDetail) },
+                                    onLogs = { navigator.openLogs(LogQuery.today(Instant.now(), it)) },
+                                )
                             }
                         }
                         Tab.Status -> key(session) {
@@ -232,6 +249,14 @@ internal fun KrillApp(
                             onAbout = about,
                             openWebPage = openWebPage,
                         )
+                    }
+                }
+                entry<Route.KeyDetail> {
+                    val item = keys.detail
+                    if (current == Route.KeyDetail && overview != null && item != null) key(overview, item.id) {
+                        CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                            KeyDetailScreen(item.id, overview.keys, overview.analytics, keys.refreshDetail)
+                        }
                     }
                 }
                 entry<Route.Announcements> {
@@ -261,6 +286,7 @@ private val Route.title
     get() = when (this) {
         is Route.Home -> tab.label
         Route.Login -> R.string.login
+        Route.KeyDetail -> R.string.keys_title
         Route.Announcements -> R.string.announcements
         Route.About -> R.string.about
         is Route.Document -> license.title
