@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
@@ -53,13 +54,17 @@ import androidx.navigation3.ui.NavDisplay
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.Appearance
 import com.hanserwei.krill_monitor.core.designsystem.ThemeMode
+import com.hanserwei.krill_monitor.core.network.PublicClient
+import com.hanserwei.krill_monitor.core.security.LocalKeyVault
 import com.hanserwei.krill_monitor.core.security.SessionState
 import com.hanserwei.krill_monitor.core.ui.ClipboardNotice
+import com.hanserwei.krill_monitor.core.ui.SecureWindow
 import com.hanserwei.krill_monitor.core.ui.WebPage
 import com.hanserwei.krill_monitor.core.ui.rememberCopyText
 import com.hanserwei.krill_monitor.core.ui.rememberOpenWebPage
 import com.hanserwei.krill_monitor.feature.analytics.AnalyticsScreen
 import com.hanserwei.krill_monitor.feature.auth.AuthScreen
+import com.hanserwei.krill_monitor.feature.auth.AuthRepository
 import com.hanserwei.krill_monitor.feature.keys.KeysScreen
 import com.hanserwei.krill_monitor.feature.overview.OverviewScreen
 import com.hanserwei.krill_monitor.feature.profile.AboutScreen
@@ -71,7 +76,9 @@ import com.hanserwei.krill_monitor.feature.status.StatusScreen
 internal fun KrillApp(
     session: SessionState,
     onSignOut: () -> Unit,
-    onPreview: (() -> Unit)?,
+    auth: AuthRepository,
+    publicClient: PublicClient,
+    vault: LocalKeyVault,
     appearance: Appearance,
     onModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -82,7 +89,13 @@ internal fun KrillApp(
     }
     val navigator = remember(stack) { Navigator(stack) }
     val current = stack.last()
+    LaunchedEffect(current, session) {
+        if (current == Route.Login && session is SessionState.SignedIn) navigator.back()
+        if (current != Route.Home(Tab.Keys)) vault.lock()
+    }
     val tab = (current as? Route.Home)?.tab
+    // Hold one flag across the transition from login back to the vault.
+    if (current == Route.Login || tab == Tab.Keys && session is SessionState.SignedIn) SecureWindow()
     val scroll = key(tab) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
     val openWebPage = rememberOpenWebPage(snackbar)
     val copy = rememberCopyText(snackbar)
@@ -163,11 +176,16 @@ internal fun KrillApp(
                             onPricing = { openWebPage(WebPage.Pricing) },
                         )
                         Tab.Analytics -> AnalyticsScreen(requireLogin)
-                        Tab.Keys -> KeysScreen(requireLogin)
-                        Tab.Status -> StatusScreen { openWebPage(WebPage.Status) }
+                        Tab.Keys -> key(session) { KeysScreen(requireLogin, vault, snackbar) }
+                        Tab.Status -> key(session) {
+                            StatusScreen(
+                                client = publicClient,
+                                onWebsite = { openWebPage(WebPage.Status) },
+                                onModels = { openWebPage(WebPage.Pricing) },
+                            )
+                        }
                         Tab.Profile -> ProfileScreen(
                             session = session,
-                            preview = onPreview != null,
                             appearance = appearance,
                             onModeChange = onModeChange,
                             onDynamicColorChange = onDynamicColorChange,
@@ -182,14 +200,9 @@ internal fun KrillApp(
                 }
                 entry<Route.Login> {
                     AuthScreen(
+                        repository = auth,
                         onWebsite = { openWebPage(WebPage.SignIn) },
-                        onContinue = navigator::back,
-                        onPreview = onPreview?.let { preview ->
-                            {
-                                navigator.back()
-                                preview()
-                            }
-                        },
+                        onContinue = { navigator.select(Tab.Status) },
                     )
                 }
                 entry<Route.About> {

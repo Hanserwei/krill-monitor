@@ -6,31 +6,52 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.hanserwei.krill_monitor.core.designsystem.KrillTheme
-import com.hanserwei.krill_monitor.core.security.SessionState
+import com.hanserwei.krill_monitor.core.security.createVault
 import com.hanserwei.krill_monitor.core.settings.AppearancePreferences
 import com.hanserwei.krill_monitor.core.settings.appearanceStore
 import com.hanserwei.krill_monitor.core.ui.LoadingState
 import com.hanserwei.krill_monitor.navigation.KrillApp
 
 class MainActivity : ComponentActivity() {
+    private val account by viewModels<AccountViewModel> {
+        viewModelFactory { initializer { AccountViewModel(application.noBackupFilesDir) } }
+    }
+    private val vault by lazy { createVault(account.sessions) }
+
+    override fun onStart() {
+        super.onStart()
+        vault.start()
+    }
+
+    override fun onStop() {
+        vault.stop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        vault.close()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             val model = viewModel { AppearanceViewModel(AppearancePreferences(applicationContext.appearanceStore)) }
             val settings by model.appearance.collectAsStateWithLifecycle()
+            val restoring by account.restoring.collectAsStateWithLifecycle()
+            val session by account.sessions.state.collectAsStateWithLifecycle()
             val appearance = settings
             val systemDark = isSystemInDarkTheme()
             val dark = appearance?.isDark(systemDark) ?: systemDark
@@ -39,20 +60,22 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             KrillTheme(dark, appearance?.dynamicColor ?: true) {
-                if (appearance == null) {
+                if (appearance == null || restoring) {
                     LoadingState()
                 } else {
                     val snackbar = remember { SnackbarHostState() }
                     LaunchedEffect(model) {
                         model.errors.collect { snackbar.showSnackbar(getString(R.string.appearance_error)) }
                     }
-                    var preview by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(account) {
+                        account.notices.collect { snackbar.showSnackbar(getString(it)) }
+                    }
                     KrillApp(
-                        session = if (BuildConfig.DEBUG && preview) {
-                            SessionState.SignedIn(stringResource(R.string.preview_account))
-                        } else SessionState.Guest,
-                        onSignOut = { preview = false },
-                        onPreview = if (BuildConfig.DEBUG) ({ preview = true }) else null,
+                        session = session,
+                        onSignOut = account::signOut,
+                        auth = account.auth,
+                        publicClient = account.publicClient,
+                        vault = vault,
                         appearance = appearance,
                         onModeChange = model::setMode,
                         onDynamicColorChange = model::setDynamicColor,

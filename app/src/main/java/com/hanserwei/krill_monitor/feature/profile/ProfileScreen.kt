@@ -41,7 +41,6 @@ import com.hanserwei.krill_monitor.core.ui.WebPage
 @Composable
 fun ProfileScreen(
     session: SessionState,
-    preview: Boolean,
     appearance: Appearance,
     onModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -54,13 +53,7 @@ fun ProfileScreen(
         KrillListItem(
             title = user?.displayName ?: stringResource(R.string.guest),
             icon = Icons.Rounded.AccountCircle,
-            supporting = stringResource(
-                when {
-                    user == null -> R.string.login_title
-                    preview -> R.string.exit_preview
-                    else -> R.string.sign_out
-                },
-            ),
+            supporting = stringResource(if (user == null) R.string.login_title else R.string.sign_out),
             trailingIcon = if (user == null) Icons.AutoMirrored.Rounded.Login else Icons.AutoMirrored.Rounded.Logout,
             onClick = onAccountClick,
         )

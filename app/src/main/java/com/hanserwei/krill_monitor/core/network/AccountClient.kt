@@ -1,0 +1,71 @@
+package com.hanserwei.krill_monitor.core.network
+
+import com.hanserwei.krill_monitor.core.model.KrillError
+import com.hanserwei.krill_monitor.core.model.KrillResult
+import com.hanserwei.krill_monitor.core.security.MAX_TOKEN_SIZE
+import com.hanserwei.krill_monitor.core.security.Session
+import com.hanserwei.krill_monitor.core.security.SessionState
+import com.hanserwei.krill_monitor.core.security.SessionStore
+import io.ktor.client.HttpClient
+import io.ktor.http.HttpMethod
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+internal fun validToken(token: String) =
+    token.length in 1..MAX_TOKEN_SIZE && token.all { it.code in 33..126 }
+
+internal class AccountClient(
+    private val http: HttpClient,
+    private val sessions: SessionStore,
+) {
+    suspend fun restore(): KrillResult<Unit> {
+        val expected = sessions.current
+        val stored = sessions.remembered()
+        if (stored is KrillResult.Failure) {
+            sessions.clear()
+            return stored
+        }
+        val token = (stored as KrillResult.Success).value ?: return KrillResult.Success(Unit)
+        return verifyAndSignIn(expected, token, remember = true)
+    }
+
+    suspend fun verifyAndSignIn(expected: Session, token: String, remember: Boolean): KrillResult<Unit> {
+        if (!validToken(token)) return KrillResult.Failure(KrillError.InvalidResponse)
+        val me = http.requestJson(
+            path = "/api/auth/me",
+            token = token,
+            onUnauthorized = { sessions.clear(expected) },
+        ) { data ->
+            require(data is JsonObject && data["tos_accepted"] != JsonPrimitive(false))
+            val id = requireNotNull((data["id"] as? JsonPrimitive)?.longOrNull)
+            SessionState.SignedIn(id, data.text("name") ?: data.text("email") ?: "#$id")
+        }
+        return when (me) {
+            is KrillResult.Failure -> me
+            is KrillResult.Success -> sessions.establish(expected, token, me.value, remember)
+        }
+    }
+
+    suspend fun <T> get(path: String, decode: (JsonElement) -> T) =
+        authenticated(path, HttpMethod.Get, null, decode)
+
+    /** Creation and rotation always send a body, including a zero-length body for rotation. */
+    suspend fun <T> postOnce(path: String, body: JsonObject? = null, decode: (JsonElement) -> T) =
+        authenticated(path, HttpMethod.Post, body, decode)
+
+    private suspend fun <T> authenticated(
+        path: String,
+        method: HttpMethod,
+        body: JsonObject?,
+        decode: (JsonElement) -> T,
+    ): KrillResult<T> {
+        val session = sessions.current
+        val token = session.token ?: return KrillResult.Failure(KrillError.Unauthorized)
+        val result = http.requestJson(path, token = token, method = method, body = body, onUnauthorized = {
+            sessions.clear(session)
+        }, decode = decode)
+        return if (sessions.current === session) result else KrillResult.Failure(KrillError.Unauthorized)
+    }
+}

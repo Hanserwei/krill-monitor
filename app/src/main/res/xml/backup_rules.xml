@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content>
+<full-backup-content xmlns:tools="http://schemas.android.com/tools">
+    <!-- The allowlist already excludes these paths. Keep explicit exclusions even if it expands. -->
     <include domain="file" path="datastore/appearance.preferences_pb" />
+    <exclude domain="root" path="no_backup/session/" tools:ignore="FullBackupContent" />
+    <exclude domain="root" path="no_backup/key_vault/" tools:ignore="FullBackupContent" />
 </full-backup-content>

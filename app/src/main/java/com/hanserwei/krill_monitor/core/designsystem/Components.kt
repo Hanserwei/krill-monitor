@@ -55,9 +55,11 @@ fun KrillListItem(
     trailingIcon: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
     index: Int = 0,
     count: Int = 1,
+    enabled: Boolean = true,
 ) {
     ListItem(
         onClick = onClick,
+        enabled = enabled,
         shapes = ListItemDefaults.segmentedShapes(index, count),
         colors = ListItemDefaults.colors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

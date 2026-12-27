@@ -5,7 +5,6 @@ import com.hanserwei.krill_monitor.core.model.KrillResult
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
@@ -14,7 +13,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,7 +23,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class NetworkTest {
-    @Serializable private data class Payload(val count: Int)
 
     @Test
     fun mockEngineUsesConfiguredBaseUrlAndIgnoresNewFields() = runTest {
@@ -30,13 +30,15 @@ class NetworkTest {
             assertEquals("https://www.krill-code.com/api/public/test", call.url.toString())
             assertNull(call.headers[HttpHeaders.Authorization])
             respond(
-                """{"count":42,"extra":true}""",
+                """{"success":true,"data":{"count":42,"extra":true}}""",
                 headers = headersOf(HttpHeaders.ContentType, "application/json"),
             )
         }
-        HttpClient(engine) { configureKrillClient() }.use { client ->
-            val result = request<Payload> { client.get("api/public/test") }
-            assertEquals(KrillResult.Success(Payload(42)), result)
+        HttpClient(engine) { followRedirects = false }.use { client ->
+            val result = client.requestJson("/api/public/test") { data ->
+                ((data as JsonObject)["count"] as JsonPrimitive).int
+            }
+            assertEquals(KrillResult.Success(42), result)
         }
     }
 
@@ -44,17 +46,17 @@ class NetworkTest {
     fun redirectsAreNotFollowedAndRateLimitsAreTyped() = runTest {
         val engine = MockEngine { call ->
             when (call.url.encodedPath) {
-                "/login" -> respond("", HttpStatusCode.Unauthorized)
-                "/redirect" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/login"))
+                "/api/login" -> respond("", HttpStatusCode.Unauthorized)
+                "/api/redirect" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/api/login"))
                 else -> respond("", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "8"))
             }
         }
-        HttpClient(engine) { configureKrillClient() }.use { client ->
-            assertEquals(KrillResult.Failure(KrillError.Http(302)), request<Payload> { client.get("redirect") })
-            assertEquals(KrillResult.Failure(KrillError.Unauthorized), request<Payload> { client.get("login") })
+        HttpClient(engine) { followRedirects = false }.use { client ->
+            assertEquals(KrillResult.Failure(KrillError.Http(302)), client.requestJson("/api/redirect") { it })
+            assertEquals(KrillResult.Failure(KrillError.Unauthorized), client.requestJson("/api/login") { it })
             assertEquals(
                 KrillResult.Failure(KrillError.RateLimited(8.seconds)),
-                request<Payload> { client.get("stats") },
+                client.requestJson("/api/stats") { it },
             )
         }
     }
@@ -62,14 +64,16 @@ class NetworkTest {
     @Test
     fun nonJsonSuccessIsAnInvalidResponse() = runTest {
         val engine = MockEngine { respond("invalid", headers = headersOf(HttpHeaders.ContentType, "text/html")) }
-        HttpClient(engine) { configureKrillClient() }.use { client ->
-            assertEquals(KrillResult.Failure(KrillError.InvalidResponse), request<Payload> { client.get("stats") })
+        HttpClient(engine) { followRedirects = false }.use { client ->
+            assertEquals(KrillResult.Failure(KrillError.InvalidResponse), client.requestJson("/api/stats") { it })
         }
     }
 
     @Test(expected = CancellationException::class)
     fun cancellationPropagates() = runTest {
-        request<Payload> { throw CancellationException("refresh cancelled") }
+        HttpClient(MockEngine { throw CancellationException("refresh cancelled") }).use { client ->
+            client.requestJson("/api/stats") { it }
+        }
     }
 
     @Test

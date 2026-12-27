@@ -6,15 +6,23 @@ Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端�
 
 | 标签 | 可用内容 |
 | --- | --- |
-| 概览 | 访客入口、账户功能快捷方式、渠道状态和模型定价 |
+| 概览 | 登录和访客入口、账户功能快捷方式、渠道状态和模型广场 |
 | 统计 | 访客登录引导和已登录空态 |
-| 密钥 | 访客登录引导和已登录空态 |
-| 状态 | 通过 Custom Tabs 查看官网公开渠道状态 |
-| 我的 | 跟随系统、浅色或深色，切换动态取色，打开官网服务和本地开源许可 |
+| 密钥 | 仅列出当前账号的本机密钥，查看与复制各需一次系统认证 |
+| 状态 | 匿名刷新渠道概况，独立测量三条线路的 HTTP 延迟，打开官网状态页和模型广场 |
+| 我的 | 登录与退出、跟随系统、浅色或深色，切换动态取色，打开官网服务和本地开源许可 |
 
 默认跟随系统并开启 Material You 动态取色。关闭动态取色后使用 Krill 品牌色。外观保存在 Preferences DataStore。各页右上角可打开「关于应用」，点按版本号可复制。
 
-本批只搭建客户端框架。应用内登录、用量查询、密钥保险箱和实时监控尚未接入。官网登录状态保留在浏览器中。调试版的「登录 → 预览登录后界面」只切换本地展示状态，不请求账号信息，可在「我的」中退出预览。发布版没有预览入口。
+## 登录和本机安全
+
+- 登录页可切换邮箱验证码和密码登录。发码前仅在官网明确返回 `turnstile_enforced=false` 时继续。官网要求人机验证或设置无法确认时，可通过 Custom Tabs 打开官网。Google、GitHub 和 Linux.do 登录只在浏览器中生效。
+- 邮箱验证码支持粘贴 1～6 位，TOTP 使用独立的 6 位数字输入框。验证码重发遵循服务端间隔。间隔缺失时在当前会话按规范化邮箱防重。账号锁定只展示服务端提供的重试建议。
+- 「记住登录」默认关闭。开启后仅将 Android Keystore 加密的 JWT 写入本机。登录和恢复都需要 `/api/auth/me` 确认身份。退出或账号请求收到 401 时立即清除本应用会话和缓存，保留隔离的密钥密文。
+- 账号请求只访问 `https://www.krill-code.com`，响应上限 2 MiB。匿名渠道状态响应上限 8 MiB。两者均禁用 Cookie 和重定向。三条线路独立测速，返回 401 表示匿名请求已到达服务端。
+- 保险库按用户和密钥 ID 隔离，使用 AES-256-GCM 和 Android Keystore RSA-OAEP 封装。每次查看或复制均要求强生物识别或设备锁屏凭据。应用退到后台时取消认证、清空可见密钥。会话和保险库位于 `noBackupFilesDir`，云备份和设备迁移仅允许外观设置。
+
+远端密钥创建、轮换和用量查询界面仍待接入。当前提供一次性写请求通道和本机保险库，空库没有可查看的密钥。
 
 ## 开发与验收
 
@@ -34,7 +42,7 @@ bash tools/release-apk.test.sh
 
 - 调试版位于 `app/build/outputs/apk/debug/app-debug.apk`。
 - 经 R8 完整优化和资源压缩的未签名版位于 `app/build/outputs/apk/release/app-release-unsigned.apk`。
-- 测试使用 Ktor MockEngine、可控时钟和临时 DataStore，覆盖网络错误、限流、缓存、外观设置、UTC+8 归日、金额精度和路由栈。
+- 测试使用 Ktor MockEngine、可控时钟和临时目录，覆盖认证流程、响应上限、一次性写入、匿名测速、会话失效、密钥编解码与隔离、缓存、外观设置和路由栈。JVM 测试使用临时密钥，系统认证仍需在设置了锁屏凭据的 Android 设备上验证。
 - 发布脚本测试在临时目录内生成一次性 PKCS#12 密钥并校验签名产物，无需正式密钥，不改动 `dist/`。
 
 ## 技术栈
@@ -49,7 +57,7 @@ bash tools/release-apk.test.sh
 | minSdk / compileSdk / targetSdk / Build Tools | 34 / 37.2 / 37 / 37.0.0 |
 | Compose BOM / UI、Foundation / Material 3 / Material Icons Extended | 2026.12.00 / 1.13.1 / 1.5.0 / 1.7.8 |
 | Navigation 3 Runtime、UI / Lifecycle ViewModel、Runtime Compose | 1.2.2 / 2.11.1 |
-| Activity Compose / Core KTX / Biometric / Browser / DataStore Preferences | 1.13.1 / 1.20.0 / 1.4.0 / 1.10.0 / 1.3.0 |
+| Activity Compose / Core KTX / Browser / DataStore Preferences | 1.13.1 / 1.20.0 / 1.10.0 / 1.3.0 |
 | Ktor Core、OkHttp、Content Negotiation、Kotlinx JSON、Mock | 3.6.3 |
 | kotlinx.serialization JSON / kotlinx.coroutines Android、Test | 1.13.0 / 1.11.0 |
 | Coil Compose / JUnit | 3.7.0 / 4.13.2 |
@@ -73,13 +81,13 @@ bash tools/release-apk.test.sh
 │       ├── main/
 │       │   ├── AndroidManifest.xml · res/ · assets/licenses/
 │       │   └── java/com/hanserwei/krill_monitor/
-│       │       ├── MainActivity.kt · AppearanceViewModel.kt
+│       │       ├── MainActivity.kt · AccountViewModel.kt · AppearanceViewModel.kt
 │       │       ├── navigation/        Navigation 3 强类型路由和五标签框架
 │       │       ├── core/
 │       │       │   ├── designsystem/ Expressive 主题、色彩、形状、排版和组件
 │       │       │   ├── model/        UTC+8 时间、十进制金额、结果和错误
-│       │       │   ├── network/      Ktor、Retry-After 冷却和内存缓存
-│       │       │   ├── security/     会话与生物识别保险箱契约
+│       │       │   ├── network/      账号和匿名客户端、响应上限、冷却和内存缓存
+│       │       │   ├── security/     Keystore 会话、密钥保险库和系统认证
 │       │       │   ├── settings/     DataStore 外观偏好
 │       │       │   └── ui/           加载、空态、重试、Custom Tabs 和剪贴板
 │       │       └── feature/

@@ -2,7 +2,7 @@
 
 本文依据 Superba 上游源码的固定版本 [`3ecc0db00f0b536ee070d6cb1c56e01566b3115a`](https://github.com/krill-lab/superba/tree/3ecc0db00f0b536ee070d6cb1c56e01566b3115a) 整理，是客户端使用方式的记录，不是服务端协议保证。末尾记录了实际只读联调结果；权限与统计归属仍需以服务端契约为准。
 
-> 本文保存历史接口研究、旧版客户端行为与联调结果，供后续接入参考。本次重构已搭建导航、外观设置和网络基础设施，实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
+> 本文保存历史接口研究、旧版客户端行为与联调结果，供后续接入参考。本次重构已接入应用内登录、访客服务和本机保险库，实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
 
 ## 线路与鉴权
 
@@ -112,7 +112,7 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 
 - `POST /api/auth/login` 发送 `{email,password}`；`data` 为 `{token,user}` 或 `{requires_totp:true,pending_token}`。
 - 二次验证使用 `POST /api/auth/login/totp`，发送 `{pending_token,totp_code}`；动态验证码为 6 位数字。密码仅存在于当前登录表单，请求结束后清空。
-- 邮箱验证码：先 `GET /api/public/auth-settings` 检查 `turnstile_enforced`；强制或无法确认时停止发送并引导官网。公开设置当前为 false，之后可能变化。
+- 邮箱验证码：先 `GET /api/public/auth-settings` 检查 `turnstile_enforced`；强制或无法确认时停止发送并引导官网。每次申请均重新读取设置。
 - `POST /api/auth/login/send-code` 只发送 `{email}`；`data.resend_after_seconds` 为服务端重发秒数。缺失或无效时按规范化邮箱在当前客户端保留申请记录，编辑邮箱或重建面板不解除同邮箱保护；可先检查邮箱或到官网重新申请。成功请求不等于确认邮件已经送达。发送使用互斥保护，重复点击不会并发发邮件。
 - `POST /api/auth/login/verify` 发送 `{email,verification_code}`，响应同密码登录，可继续 TOTP。官网输入上限 6 位但未证明必须为 6 位数字，本客户端对去除首尾空白后 1～6 位的验证码提交给服务端校验。邮件码与 TOTP 使用不同字段和接口，均不持久化。
 - 记住登录仅保存 JWT；恢复后先查询 `/api/auth/me`。收到 401 立即移除本应用保存的会话并清空旧账户数据，退出登录也执行本地清除；官网未提供公开 logout 包装，不影响其他客户端会话。
@@ -153,7 +153,7 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 
 创建与轮换不自动重试；Android 同时关闭 OkHttp 连接重试，并将这两个 POST 的正文标为一次性，避免 `503 + Retry-After: 0` 再次发送。超时或响应无法确认时提示操作可能已生效，先刷新列表。新值先保存成功才提示“已加密保存在本机”，保存失败在当前会话保留待保存值并允许重试，避免重复创建；轮换未保存时禁止访问已失效的旧副本。查看和复制分别触发新的系统认证；取消不披露、不复制、不删数据，进入后台立即取消认证任务并清除明文。
 
-Android 11+ 本地库按已验证 `/api/auth/me` 的用户 ID 与 Key ID 隔离。每条随机 AES-256-GCM 数据密钥由 Android Keystore RSA-OAEP 公钥封装，用户 ID 与 Key ID 作为附加认证数据；解包必须使用 `BiometricPrompt.CryptoObject` 认证过的私钥操作，支持强生物识别或设备锁屏凭据。不使用账号会话存储密钥，不提供无认证降级。密钥库 preferences 排除云备份和设备迁移；退出仅关闭明文，保留各账号密文。
+Android 14+ 本地库按已验证 `/api/auth/me` 的用户 ID 与 Key ID 隔离。每条随机 AES-256-GCM 数据密钥由 Android Keystore RSA-OAEP 公钥封装，用户 ID 与 Key ID 作为附加认证数据；解包必须使用 `BiometricPrompt.CryptoObject` 认证过的私钥操作，支持强生物识别或设备锁屏凭据。不使用账号会话存储密钥，不提供无认证降级。会话和密钥库密文保存在 `noBackupFilesDir`，显式排除云备份和设备迁移；退出仅关闭明文，保留各账号密文。
 
 ## Key 渠道配置
 
