@@ -2,7 +2,7 @@
 
 本文依据 Superba 上游源码的固定版本 [`3ecc0db00f0b536ee070d6cb1c56e01566b3115a`](https://github.com/krill-lab/superba/tree/3ecc0db00f0b536ee070d6cb1c56e01566b3115a) 整理，是客户端使用方式的记录，不是服务端协议保证。末尾记录了实际只读联调结果；权限与统计归属仍需以服务端契约为准。
 
-本文前部的 Superba 接口和探测记录是历史研究，并非当前应用架构或功能清单。当前应用使用官网账号接口和匿名线路探测；Android 还支持官网 API Key 管理与本地加密保存，Web 暂不支持 Key 管理。账号接口使用账号会话，不能用 API Key 代替。具体功能与限制见 [README](../README.md)。
+> 本文保存历史接口研究、旧版客户端行为与联调结果，供后续接入参考。本次重构已搭建导航、外观设置和网络基础设施，实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
 
 ## 线路与鉴权
 
@@ -76,11 +76,11 @@ Superba router 的 `/_superba/v1/` 是**本地管理接口**，不是上述远�
 
 ## 早期版本范围（历史记录）
 
-早期版本提供概览、用量、线路、设置和账号登录，曾清理旧版 Key 登录记录。该描述仅保留历史背景；当前 Android 已提供独立的 API Key 管理和加密本地 Key 库，详情见 [README](../README.md)。
+早期版本提供概览、用量、线路、设置和账号登录，曾清理旧版 Key 登录记录。此前的 Android 客户端也曾提供 API Key 管理和加密本地 Key 库。
 
 ## 账号登录与联调记录
 
-Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Krill 网页账号登录；其中“官方登录”指 ChatGPT。[认证方式说明](https://github.com/krill-lab/superba/blob/3ecc0db00f0b536ee070d6cb1c56e01566b3115a/README.zh-CN.md#L33-L36)。本项目现已独立接入官网邮箱密码与 TOTP 登录；账号接口只使用 JWT，不能用 API Key 替代。
+Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Krill 网页账号登录；其中“官方登录”指 ChatGPT。[认证方式说明](https://github.com/krill-lab/superba/blob/3ecc0db00f0b536ee070d6cb1c56e01566b3115a/README.zh-CN.md#L33-L36)。旧版客户端曾独立接入官网邮箱密码与 TOTP 登录；账号接口只使用 JWT，不能用 API Key 替代。
 
 2026-11-08 使用用户授权的 Key 进行只读联调，未将真实 Key 或原始身份信息写入文件：whoami 与最近 7 天 usage/completions 返回 200；subscription（含备用路径）、billing usage、costs 返回 520；三线路 /v1/models 不带 Key 返回 401。用量结果包含请求数、输入/缓存/输出 Token、cost_usd，还出现 input_cache_write_tokens 等扩展字段；api_key_id 未提供有效值，因此仍无法证明按单 Key 隔离。OPTIONS 预检返回 204，允许 GET 与 Authorization；这次验证不保证未来所有线路和来源都同样可用。
 
@@ -95,10 +95,10 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 | `GET /api/credits` | `balance_usd`、`welfare_balance_usd` | 登录会话 200；仅 API Key 时 401 |
 | `POST /api/request-logs/stats` | `total_cost_usd`、请求成功/失败数、输入/输出/缓存/推理 Token、`overall_tps`、`trend` 等 | 登录会话及日期筛选返回 200 |
 | `POST /api/request-logs/model-stats` | `items[].model`、`request_count`、`total_cost_usd`、`total_tokens` | 登录会话与日期筛选返回 200；账号模式排行来源 |
-| `POST /api/request-logs` | `items`、`total`、`page` | 官网日志页已观察到该请求；参数契约来自公开前端 |
+| `POST /api/request-logs` | `items`、`total`、`page` | Android 日志分页与筛选，返回还包含 `page_size` |
 | `GET /api/tokens` | Key 的 ID、前缀、名称、撤销及配置字段 | Android 管理入口使用；实际列表响应的 `data` 为数组，无分页参数 |
 
-日志及统计的筛选包括 `start_time`、`end_time`、`model`、`token_id`、`charge_type`、`method`，列表另带 `page`、`page_size`。官网日期组件按 UTC+8 构造不带时区的字符串，例如 `2026-11-08T00:00` 至 `2026-11-08T23:59:59`；App 的组织统计按 UTC 半开区间分桶，两者的“当天”不完全一致。契约见 [api-DGSdnat1.js](https://www.krill-code.com/assets/api-DGSdnat1.js)、[RequestLogsPage-BjsuDGOn.js](https://www.krill-code.com/assets/RequestLogsPage-BjsuDGOn.js)、[DateRangePicker-Ik74vWFD.js](https://www.krill-code.com/assets/DateRangePicker-Ik74vWFD.js)。
+日志及统计的筛选包括 `start_time`、`end_time`、`model`、`token_id`、`charge_type`、`method`，列表另带 `page`、`page_size`。官网日期组件按 UTC+8 构造不带时区的字符串，例如 `2026-11-08T00:00` 至 `2026-11-08T23:59:59`；Android 账号统计和日志按 UTC+8 使用完整自然日，起始时间发送到秒。契约见 [api-DGSdnat1.js](https://www.krill-code.com/assets/api-DGSdnat1.js)、[RequestLogsPage-BjsuDGOn.js](https://www.krill-code.com/assets/RequestLogsPage-BjsuDGOn.js)、[DateRangePicker-Ik74vWFD.js](https://www.krill-code.com/assets/DateRangePicker-Ik74vWFD.js)。
 
 官网每份订阅包含 `plan.name`、`plan.billing_type`、起止时间、`quota` 及总额度字段。计费类型可能按日、周、月或请求数；赠金与现金钱包单独计算。字段名 `quota.daily_limit_usd` 在官网也被用于部分周/月窗口，不能仅凭名字推断周期。App 的旧账单“限额减月消费”只是一种推导值，不能替代这些套餐或钱包数据。见 [DashboardPage-B2R9hxwY.js](https://www.krill-code.com/assets/DashboardPage-B2R9hxwY.js)。
 
@@ -106,7 +106,7 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 
 客户端修正：订阅失败保留安全的 HTTP/格式原因；成功响应中未提供可选套餐名或到期时间时保留未知，不统一报“不完整”；`access_until=0` 单独表示未设置到期。独立费用接口失败但 `cost_usd` 足够时正常展示汇总费用，以中性说明标注来源并缓存，避免将成功回退误报为整份报告失败。只有真正缺失或截断的数据继续显示警告。
 
-官网公开登录契约包含密码、邮箱验证码、TOTP、Google/GitHub/Linux Do 流程。当前实现默认邮箱验证码、密码和 TOTP，不调用第三方回调或接受条款接口；额外邮箱绑定与安全验证要求提示到官网处理。此前只读调查未导出网页登录 JWT。
+官网公开登录契约包含密码、邮箱验证码、TOTP、Google/GitHub/Linux Do 流程。旧版客户端支持邮箱验证码、密码和 TOTP，不调用第三方回调或接受条款接口；额外邮箱绑定与安全验证要求提示到官网处理。此前只读调查未导出网页登录 JWT。
 
 ## 账号模式实现约定
 
@@ -122,11 +122,17 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 - 套餐显示对齐官网：周剩余为 `max(daily_limit_usd - used_usd, 0)`，缺字段不当零；周套餐 `duration_days >= 14` 时额外显示“月额度”，其剩余直接读取 `total_remaining_usd`，不能用累计 `total_used_usd` 推算。美元/Credits 环图按剩余计算，请求次数按已用计算。
 - 页面日期显示北京时间 UTC+8 并保留秒。周窗口从 `window_start_at` 到官网包含最后一秒的结束时刻：通常为 `window_reset_at - 1 秒`，最后一个窗口若等于套餐到期则保留到期时刻；不修改实际重置或到期数据。
 
-官网账号 API 的 OPTIONS 实测返回 405 且没有跨域允许头，Web 版通过 `tools/account-web.mjs` 同源转发。仅白名单内认证设置、验证码申请与校验、密码/TOTP 登录、身份、钱包、套餐和两个统计接口被允许；固定上游 `https://www.krill-code.com`，不转发 Cookie/Set-Cookie，不跟随重定向、不记录凭据，请求上限 64 KiB、响应上限 2 MiB，15 秒超时。Android 直接连接官网 HTTPS。
+## 请求日志
 
-当前验证：Android 35 项、Wasm 37 项、Node 代理 8 项测试通过；邮箱验证码、密码、TOTP、会话恢复及退出已用虚拟凭据验证。验证码相关界面还覆盖服务端倒计时、缺失重发时间、编辑邮箱不重复申请和强制人机验证停止发送。真实邮件送达、验证码校验和账号锁定对该入口的影响尚未验证，未自动申请真实验证码。
+[官网日志页](https://www.krill-code.com/app/logs)将列表与汇总分开查询。Android 先调用 `GET /api/auth/me`，然后向 `POST /api/request-logs` 与 `POST /api/request-logs/stats` 发送相同筛选条件。只有列表附加从 1 开始的 `page` 和 `page_size=20`。汇总不可用时保留列表，只有收到有效的空列表和总数时才显示空状态。
 
-用户随后授权了一次真实密码登录测试。`POST /api/auth/login` 返回 HTTP 429、`data.type=rate_limit_error`，固定消息为 `account temporarily locked due to too many failed attempts`；没有 `Retry-After` 或解锁时间。此响应尚未验证密码对错或取得会话，未继续重复登录、发送验证码、重置密码或修改账号安全设置。文档不记录账号和密码。
+- 单日、7 天和 30 天均固定结束日期，跨过北京时间午夜翻页不改变范围。模型使用 `model` 全名。密钥页跳转只带数字 `token_id`，无需读取密钥明文。
+- `charge_type` 为 `plan` 或 `balance`。常用 `method` 包括 Anthropic 1、Completion 2、Responses 3、联网搜索 9。其他协议可在「全部」中查看，显示服务端编号。
+- 客户端读取 `request_time`、`model`、`channel_name`、`host`、`method`、`status`，并显示 `first_token_time_ms` 和 `total_time_ms`。费用来自 `cost_usd`、`plan_cost_usd`、`credit_cost_usd`，来源说明来自 `charge_source_summary`。
+- 输入、输出、缓存读写和推理 Token 均使用独立字段。日趋势的 `total_tokens` 按北京时间归日求和，缺失字段不补成零。单次费用最多显示六位小数，非零且小于显示精度时标明上界。
+- 账号响应上限 2 MiB。日志仅在当前账号的内存状态中保留一页，不保存服务端错误原文、请求内容或令牌。变更筛选后清空上一页。离页取消查询，切换账号时销毁旧状态。
+
+历史登录联调记录。`POST /api/auth/login` 返回 HTTP 429、`data.type=rate_limit_error`，固定消息为 `account temporarily locked due to too many failed attempts`；没有 `Retry-After` 或解锁时间。此响应尚未验证密码对错或取得会话，未继续重复登录、发送验证码、重置密码或修改账号安全设置。文档不记录账号和密码。
 
 客户端将已确认的锁定响应映射为明确中文提示；普通 429 无时间头时不显示“60 秒后重试”。内部默认 60 秒仅防重复请求，不是服务端解锁承诺；有有效 Retry-After 时标为服务端重试建议。密码、验证码发送和验证码校验分别保留本地冷却，避免客户端将一个入口的限制强加到另一入口；这不代表服务端允许绕过锁定。官网未公开锁定持续时间。
 
@@ -147,9 +153,7 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 
 创建与轮换不自动重试；Android 同时关闭 OkHttp 连接重试，并将这两个 POST 的正文标为一次性，避免 `503 + Retry-After: 0` 再次发送。超时或响应无法确认时提示操作可能已生效，先刷新列表。新值先保存成功才提示“已加密保存在本机”，保存失败在当前会话保留待保存值并允许重试，避免重复创建；轮换未保存时禁止访问已失效的旧副本。查看和复制分别触发新的系统认证；取消不披露、不复制、不删数据，进入后台立即取消认证任务并清除明文。
 
-Android 11+ 本地库按已验证 `/api/auth/me` 的用户 ID 与 Key ID 隔离。每条随机 AES-256-GCM 数据密钥由 Android Keystore RSA-OAEP 公钥封装，用户 ID 与 Key ID 作为附加认证数据；解包必须使用 `BiometricPrompt.CryptoObject` 认证过的私钥操作，支持强生物识别或设备锁屏凭据。不使用账号会话存储密钥，不提供无认证降级，不将 Key 保存到 Web。密钥库 preferences 排除云备份和设备迁移；退出仅关闭明文，保留各账号密文。
-
-Web 不增加密钥页，代理也不开放 `/api/tokens` 路由。两端构建及 Android 47 项、Wasm 46 项、Node 8 项回归通过，包括真实 OkHttp 引擎的 503 不重放检查。Android 16 真机以虚拟 Key 验证密文保存、每次认证的 Keystore 约束、未认证解密被拒及一次系统认证后的实际解密往返；虚拟记录和临时自检入口均已移除，正式密钥列表与屏幕保护已验证。系统同时显示指纹和 PIN 入口，但未分别走完指纹及 PIN 两种确认路径，也未对真实 Key 执行轮换、撤销或删除。
+Android 11+ 本地库按已验证 `/api/auth/me` 的用户 ID 与 Key ID 隔离。每条随机 AES-256-GCM 数据密钥由 Android Keystore RSA-OAEP 公钥封装，用户 ID 与 Key ID 作为附加认证数据；解包必须使用 `BiometricPrompt.CryptoObject` 认证过的私钥操作，支持强生物识别或设备锁屏凭据。不使用账号会话存储密钥，不提供无认证降级。密钥库 preferences 排除云备份和设备迁移；退出仅关闭明文，保留各账号密文。
 
 ## Key 渠道配置
 
@@ -159,10 +163,8 @@ Web 不增加密钥页，代理也不开放 `/api/tokens` 路由。两端构建�
 
 ## 公开渠道状态
 
-官网 [渠道状态页](https://www.krill-code.com/status) 使用匿名 `GET /api/public/channel-status?hours=24`，返回 `data.channels` 和 `data.perf`，按 `channel_key` 关联。当前状态 `1` 为正常、`2` 为波动、`0` 为异常，其余为未知；有效 `fixed_status` 优先。历史 `ts` 无时区时按官网处理为 UTC，显示时转为 UTC+8。
+[官网渠道状态](https://www.krill-code.com/app/status)使用匿名 `GET /api/public/channel-status?hours=24`。时段可取 24、72 或 168 小时。客户端不附带 JWT 或 Cookie，按区间各缓存 60 秒，限流冷却在三个区间间共享，失败时只能使用同区间的旧结果。响应上限 8 MiB。
 
-线路页分别展示设备到接入线路的 HTTP 往返耗时，以及官网供应商渠道/模型状态。历史条汇总最近 24 小时，每小时取最差已知状态；缺样本为灰色。可选性能数据包括 `throughput_p50_tps`（缺失时回退 `throughput_avg_tps`）、`cache_rate` 及 `avg_image_time_ms`。`ttft_p99_ms` 在官网有分位数标签歧义，当前不展示；不推算未提供的可用率或错误率。
+`data.channels` 和 `data.perf` 按 `channel_key` 关联。状态 1 是正常、2 是波动、0 是异常，其他值为未知。非空 `fixed_status` 优先。历史 `ts` 无时区时按 UTC 处理。24 小时、3 天和 1 周的历史条分别以 1、3、6 小时为一格，取每格最差的已知状态。灰色表示没有可用样本。
 
-公开状态客户端不附带 JWT 或 Cookie，缓存 60 秒，限流遵守 `Retry-After`，失败保留旧结果与原获取时间。Web 同源代理只新增公开 GET 路由和精确 `?hours=24` 查询，拒绝额外、重复或其他参数；公开响应上限为 8 MiB，其余账号响应仍为 2 MiB，Key 管理路由仍关闭。
-
-本轮验证：Android 61 项、Wasm 60 项及 Node 10 项回归通过，正式两端构建及安全审阅通过。真机读取已有 Key 渠道、整卡点选草稿后取消，未提交真实账号配置；官网公开状态实际加载 31 个模型，未登录 Web 也能通过同源代理读取，且请求不带认证头、fetch credentials 为 omit。虚拟 Key 的完整界面流程已覆盖“保存并查看”和“跳过并查看”，两者均经认证入口后直接显示新 Key，不重复创建或额外写入配置；还覆盖保存失败、取消认证、认证任务排队前离页及迟到回调。临时预览已删除，未额外创建真实 Key。
+可选性能字段包括 `throughput_p50_tps`、`throughput_avg_tps`、`cache_rate` 和 `avg_image_time_ms`。官网首字延迟标签与 `ttft_p99_ms` 的分位数含义不一致，客户端不展示该分位数。单次请求的首字时间来自日志，设备测速是另外发起的匿名 HTTP 请求。

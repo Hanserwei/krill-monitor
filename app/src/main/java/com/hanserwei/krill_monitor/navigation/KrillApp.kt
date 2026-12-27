@@ -1,0 +1,231 @@
+package com.hanserwei.krill_monitor.navigation
+
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.SpaceDashboard
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SpaceDashboard
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSerializable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.serialization.NavBackStackSerializer
+import androidx.navigation3.ui.NavDisplay
+import com.hanserwei.krill_monitor.R
+import com.hanserwei.krill_monitor.core.designsystem.Appearance
+import com.hanserwei.krill_monitor.core.designsystem.ThemeMode
+import com.hanserwei.krill_monitor.core.security.SessionState
+import com.hanserwei.krill_monitor.core.ui.ClipboardNotice
+import com.hanserwei.krill_monitor.core.ui.WebPage
+import com.hanserwei.krill_monitor.core.ui.rememberCopyText
+import com.hanserwei.krill_monitor.core.ui.rememberOpenWebPage
+import com.hanserwei.krill_monitor.feature.analytics.AnalyticsScreen
+import com.hanserwei.krill_monitor.feature.auth.AuthScreen
+import com.hanserwei.krill_monitor.feature.keys.KeysScreen
+import com.hanserwei.krill_monitor.feature.overview.OverviewScreen
+import com.hanserwei.krill_monitor.feature.profile.AboutScreen
+import com.hanserwei.krill_monitor.feature.profile.LicenseScreen
+import com.hanserwei.krill_monitor.feature.profile.ProfileScreen
+import com.hanserwei.krill_monitor.feature.status.StatusScreen
+
+@Composable
+internal fun KrillApp(
+    session: SessionState,
+    onSignOut: () -> Unit,
+    onPreview: (() -> Unit)?,
+    appearance: Appearance,
+    onModeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    snackbar: SnackbarHostState,
+) {
+    val stack = rememberSerializable(serializer = NavBackStackSerializer(Route.serializer())) {
+        NavBackStack<Route>(Route.Home(Tab.Overview))
+    }
+    val navigator = remember(stack) { Navigator(stack) }
+    val current = stack.last()
+    val tab = (current as? Route.Home)?.tab
+    val scroll = key(tab) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
+    val openWebPage = rememberOpenWebPage(snackbar)
+    val copy = rememberCopyText(snackbar)
+    val login: () -> Unit = { navigator.open(Route.Login) }
+    val about: () -> Unit = { navigator.open(Route.About) }
+    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    Scaffold(
+        modifier = if (tab != null) Modifier.nestedScroll(scroll.nestedScrollConnection) else Modifier,
+        topBar = {
+            if (tab != null) {
+                LargeTopAppBar(
+                    title = { Text(stringResource(tab.label)) },
+                    navigationIcon = {
+                        Image(
+                            painterResource(R.drawable.krill_logo),
+                            contentDescription = stringResource(R.string.app_name),
+                            modifier = Modifier.padding(start = 12.dp).size(34.dp),
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = about) {
+                            Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.about))
+                        }
+                    },
+                    scrollBehavior = scroll,
+                )
+            } else {
+                TopAppBar(
+                    title = { Text(stringResource(current.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        IconButton(onClick = navigator::back) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
+                    },
+                )
+            }
+        },
+        bottomBar = {
+            if (tab != null) {
+                NavigationBar {
+                    Tab.entries.forEach { item ->
+                        val selected = tab == item
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { navigator.select(item) },
+                            icon = { Icon(item.icon(selected), contentDescription = null) },
+                            label = { Text(stringResource(item.label)) },
+                        )
+                    }
+                }
+            }
+        },
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                // Leave room for the system clipboard preview above the gesture inset.
+                val gap = if (data.visuals is ClipboardNotice) 112.dp else 0.dp
+                Snackbar(snackbarData = data, modifier = Modifier.padding(bottom = gap))
+            }
+        },
+    ) { padding ->
+        NavDisplay(
+            backStack = stack,
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            onBack = navigator::back,
+            transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+            popTransitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+            entryProvider = entryProvider {
+                entry<Route.Home> { home ->
+                    val requireLogin = login.takeIf { session == SessionState.Guest }
+                    when (home.tab) {
+                        Tab.Overview -> OverviewScreen(
+                            session = session,
+                            onLogin = login,
+                            onAnalytics = { navigator.select(Tab.Analytics) },
+                            onKeys = { navigator.select(Tab.Keys) },
+                            onStatus = { navigator.select(Tab.Status) },
+                            onPricing = { openWebPage(WebPage.Pricing) },
+                        )
+                        Tab.Analytics -> AnalyticsScreen(requireLogin)
+                        Tab.Keys -> KeysScreen(requireLogin)
+                        Tab.Status -> StatusScreen { openWebPage(WebPage.Status) }
+                        Tab.Profile -> ProfileScreen(
+                            session = session,
+                            preview = onPreview != null,
+                            appearance = appearance,
+                            onModeChange = onModeChange,
+                            onDynamicColorChange = onDynamicColorChange,
+                            onAccountClick = requireLogin ?: {
+                                navigator.select(Tab.Overview)
+                                onSignOut()
+                            },
+                            onAbout = about,
+                            openWebPage = openWebPage,
+                        )
+                    }
+                }
+                entry<Route.Login> {
+                    AuthScreen(
+                        onWebsite = { openWebPage(WebPage.SignIn) },
+                        onContinue = navigator::back,
+                        onPreview = onPreview?.let { preview ->
+                            {
+                                navigator.back()
+                                preview()
+                            }
+                        },
+                    )
+                }
+                entry<Route.About> {
+                    AboutScreen(
+                        onCopy = copy,
+                        onProject = { openWebPage(WebPage.Project) },
+                        onLicense = { navigator.open(Route.Document(it)) },
+                    )
+                }
+                entry<Route.Document> { LicenseScreen(it.license) }
+            },
+        )
+    }
+}
+
+private val Route.title
+    get() = when (this) {
+        is Route.Home -> tab.label
+        Route.Login -> R.string.login
+        Route.About -> R.string.about
+        is Route.Document -> license.title
+    }
+
+private val Tab.label
+    get() = when (this) {
+        Tab.Overview -> R.string.overview
+        Tab.Analytics -> R.string.analytics
+        Tab.Keys -> R.string.keys
+        Tab.Status -> R.string.status
+        Tab.Profile -> R.string.profile
+    }
+
+private fun Tab.icon(selected: Boolean): ImageVector = when (this) {
+    Tab.Overview -> if (selected) Icons.Rounded.SpaceDashboard else Icons.Outlined.SpaceDashboard
+    Tab.Analytics -> if (selected) Icons.Rounded.BarChart else Icons.Outlined.BarChart
+    Tab.Keys -> if (selected) Icons.Rounded.Key else Icons.Outlined.Key
+    Tab.Status -> if (selected) Icons.Rounded.MonitorHeart else Icons.Outlined.MonitorHeart
+    Tab.Profile -> if (selected) Icons.Rounded.Person else Icons.Outlined.Person
+}

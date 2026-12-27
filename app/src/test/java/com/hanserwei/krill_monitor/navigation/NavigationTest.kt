@@ -1,0 +1,42 @@
+package com.hanserwei.krill_monitor.navigation
+
+import com.hanserwei.krill_monitor.feature.profile.License
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class NavigationTest {
+    private val root = Route.Home(Tab.Overview)
+    private val stack = mutableListOf<Route>(root)
+    private val navigator = Navigator(stack)
+
+    @Test
+    fun tabsAreSiblingsAndBackCannotRemoveTheRoot() {
+        Tab.entries.forEach { tab ->
+            navigator.select(tab)
+            navigator.select(tab)
+            assertEquals(Route.Home(tab), stack.last())
+            assertEquals(if (tab == Tab.Overview) 1 else 2, stack.size)
+        }
+        navigator.back()
+        navigator.back()
+        assertEquals(listOf(root), stack)
+    }
+
+    @Test
+    fun loginAndDocumentsReturnToTheirCaller() {
+        navigator.select(Tab.Keys)
+        navigator.open(Route.Login)
+        navigator.open(Route.Login)
+        navigator.back()
+        assertEquals(Route.Home(Tab.Keys), stack.last())
+        navigator.open(Route.About)
+        navigator.open(Route.Document(License.Mit))
+        val restored = Json.decodeFromString<List<Route>>(Json.encodeToString(stack.toList()))
+        assertEquals(stack, restored)
+        navigator.back()
+        assertEquals(Route.About, stack.last())
+        navigator.select(Tab.Overview)
+        assertEquals(listOf(root), stack)
+    }
+}

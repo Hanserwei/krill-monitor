@@ -1,70 +1,105 @@
 # Krill Monitor
 
-Krill Monitor 是使用 Kotlin Multiplatform 和 Compose Multiplatform 开发的 Android / Web 账户监控工具，是独立第三方客户端，并非 Krill 官方产品。
+Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端，与 Krill 官方无隶属关系。
 
-## 功能
+## 当前功能
 
-| 功能 | Android | Web |
-| --- | --- | --- |
-| 邮箱验证码或密码登录、TOTP 二次验证 | ✓ | ✓ |
-| 钱包、赠金及多份套餐 | ✓ | ✓ |
-| 最近 7 / 30 天费用、请求、失败数、Token 和模型排行 | ✓ | ✓ |
-| 匿名线路探测与公开渠道状态 | ✓ | ✓ |
-| API Key 创建、重命名、轮换、撤销、永久删除与渠道配置 | ✓ | 密钥入口引导使用 Android 或 [官网](https://www.krill-code.com/)；未启用浏览器密钥库 |
+| 标签 | 可用内容 |
+| --- | --- |
+| 概览 | 访客入口、账户功能快捷方式、渠道状态和模型定价 |
+| 统计 | 访客登录引导和已登录空态 |
+| 密钥 | 访客登录引导和已登录空态 |
+| 状态 | 通过 Custom Tabs 查看官网公开渠道状态 |
+| 我的 | 跟随系统、浅色或深色，切换动态取色，打开官网服务和本地开源许可 |
 
-线路页匿名探测三条线路的 `/v1/models`，并展示官网公开状态，包括按渠道分组的模型、最近 24 小时历史和可用的性能数据；公开请求不携带账号 JWT，不发送模型推理请求。Web 延迟包含浏览器到本机同源代理、再到线路上游的往返开销；Android 直接探测线路。缺失的性能数据显示为未知。线路延迟不等于模型首 Token 时间（TTFT）。统计日期使用北京时间 UTC+8。
+默认跟随系统并开启 Material You 动态取色。关闭动态取色后使用 Krill 品牌色。外观保存在 Preferences DataStore。各页右上角可打开「关于应用」，点按版本号可复制。
 
-Android Key 管理支持渠道多选、默认配置、倍率及互斥规则。新建 Key 加密保存后，可先保存渠道配置或跳过，再通过系统认证查看；每次查看或复制都需要强生物识别或设备 PIN 等系统认证。官网已有 Key 若未在本机保存副本，无法找回完整值。
+本批只搭建客户端框架。应用内登录、用量查询、密钥保险箱和实时监控尚未接入。官网登录状态保留在浏览器中。调试版的「登录 → 预览登录后界面」只切换本地展示状态，不请求账号信息，可在「我的」中退出预览。发布版没有预览入口。
 
-## 下载与安装
+## 开发与验收
 
-从 [GitHub Releases](https://github.com/Hanserwei/krill-monitor/releases/latest) 下载正式签名 APK。Android 应用最低支持 Android 7.0（API 24）；本地 Key 库需要 Android 11（API 30）及以上，并设置安全锁屏。发行文件附带 SHA256 校验值和签名证书 SHA256 指纹。
-
-正式版与已安装的调试版签名不同，不能直接覆盖升级。卸载会删除本地 Key 库；请先妥善保留需要的 Key，不要自动卸载调试版。之后使用相同正式签名且更高 versionCode 的版本可以正常升级。
-
-## 本地运行与构建
-
-需要 JDK 25、Android SDK 37（平台包名 `platforms;android-37.0`）和 Build Tools 37.0.0；Web 本地代理需要 Node.js 26.13.0 LTS，版本由 `.node-version` 固定。使用 fnm 时可在项目目录运行 `fnm install` 和 `fnm use`。根目录的 `kotlin` / `kotlin.bat` 使用固定的 Kotlin Toolchain 0.13.0，并自动下载对应 SDK 包。
+使用 JDK 25 和 Android SDK，配置环境变量 `ANDROID_HOME` 或在本地 `local.properties` 中设置 `sdk.dir`。使用 Android Studio 打开工程根目录。命令行环境可执行以下命令。
 
 ```sh
-# Android：连接设备或启动模拟器
-./kotlin run -m androidApp
+export ANDROID_HOME="$HOME/Android/Sdk"
+"$ANDROID_HOME/cmdline-tools/latest/bin/android" sdk install platforms/android-37.2
+"$ANDROID_HOME/cmdline-tools/latest/bin/android" sdk install build-tools/37.0.0
 
-# 构建两端；启动 Web 同源代理后访问 http://127.0.0.1:8080
-./kotlin build
-node tools/account-web.mjs 8080
-
-# 本地未签名的 Android release 构建
-./kotlin build -m androidApp --variant release
-
-# 测试使用模拟响应，不需要真实账号或验证码
-./kotlin test -m shared --platform android
-./kotlin test -m shared --platform wasmJs
-node --test tools/account-web.test.mjs tools/release-apk.test.mjs
+./gradlew assembleDebug
+./gradlew testDebugUnitTest
+./gradlew lintDebug
+./gradlew assembleRelease
+bash tools/release-apk.test.sh
 ```
 
-Android 调试 APK 位于 `build/tasks/_androidApp_buildAndroidDebug/gradle-project-debug.apk`。官网未开放 Web 所需的跨域访问；随附 Node 服务提供同源代理，默认仅监听本机。普通 `./kotlin run -m webApp` 不包含账号代理。Android 直接访问官网 HTTPS。
+- 调试版位于 `app/build/outputs/apk/debug/app-debug.apk`。
+- 经 R8 完整优化和资源压缩的未签名版位于 `app/build/outputs/apk/release/app-release-unsigned.apk`。
+- 测试使用 Ktor MockEngine、可控时钟和临时 DataStore，覆盖网络错误、限流、缓存、外观设置、UTC+8 归日、金额精度和路由栈。
+- 发布脚本测试在临时目录内生成一次性 PKCS#12 密钥并校验签名产物，无需正式密钥，不改动 `dist/`。
 
-## 正式签名与发布
+## 技术栈
 
-签名密钥不得提交仓库；在用户工作区外安全保存 PKCS#12 密钥库，固定别名为 `krill-monitor`，密钥库密码和密钥密码相同。设置 `ANDROID_HOME`、`ANDROID_KEYSTORE_PATH` 和 `ANDROID_KEYSTORE_PASSWORD` 后运行：
+版本目录见 [gradle/libs.versions.toml](gradle/libs.versions.toml)，构建配置见 [app/build.gradle.kts](app/build.gradle.kts)。Wrapper 固定分发包 SHA-256。使用 AGP 内置 Kotlin 支持，编译器与 Compose、Serialization 插件版本一致。
 
-```sh
-./tools/release-apk.sh v0.2.3
+| 组件 | 版本 |
+| --- | --- |
+| Gradle / Android Gradle Plugin / R8 | 9.9.4 / 9.5.3 / 9.5.29 |
+| Kotlin、Compose 编译器插件、Serialization 插件 | 2.5.0 |
+| JDK / JVM 字节码 | 25 / 21 |
+| minSdk / compileSdk / targetSdk / Build Tools | 34 / 37.2 / 37 / 37.0.0 |
+| Compose BOM / UI、Foundation / Material 3 / Material Icons Extended | 2026.12.00 / 1.13.1 / 1.5.0 / 1.7.8 |
+| Navigation 3 Runtime、UI / Lifecycle ViewModel、Runtime Compose | 1.2.2 / 2.11.1 |
+| Activity Compose / Core KTX / Biometric / Browser / DataStore Preferences | 1.13.1 / 1.20.0 / 1.4.0 / 1.10.0 / 1.3.0 |
+| Ktor Core、OkHttp、Content Negotiation、Kotlinx JSON、Mock | 3.6.3 |
+| kotlinx.serialization JSON / kotlinx.coroutines Android、Test | 1.13.0 / 1.11.0 |
+| Coil Compose / JUnit | 3.7.0 / 4.13.2 |
+
+[Android 17 QPR2](https://developer.android.com/blog/posts/android-17-qpr-2-is-live-in-aosp) 提供 37.2 编译平台，[targetSdk 只指定主版本](https://developer.android.com/studio/publish/versioning)。[Kotlin 的完全支持表](https://kotlinlang.org/docs/gradle-configure-project.html) 对 2.5.0 列到 Gradle 9.8.1 和 AGP 9.4.1。此工程使用 [AGP 9.5](https://developer.android.com/build/releases/agp-9-5-0-release-notes) 和 Gradle 9.9.4，通过本地构建、单测、Lint 和 release 签名验证。
+
+[Material 3 1.5.0](https://developer.android.com/jetpack/androidx/releases/compose-material3) 提供 `MaterialExpressiveTheme`。加载指示器 `LoadingIndicator` 的实验性 API 标注仅限于 `LoadingState`。
+
+## 工程目录
+
+```text
+.
+├── settings.gradle.kts · build.gradle.kts · gradle.properties
+├── gradlew · gradlew.bat
+├── gradle/
+│   ├── libs.versions.toml
+│   └── wrapper/
+├── app/
+│   ├── build.gradle.kts · proguard-rules.pro
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml · res/ · assets/licenses/
+│       │   └── java/com/hanserwei/krill_monitor/
+│       │       ├── MainActivity.kt · AppearanceViewModel.kt
+│       │       ├── navigation/        Navigation 3 强类型路由和五标签框架
+│       │       ├── core/
+│       │       │   ├── designsystem/ Expressive 主题、色彩、形状、排版和组件
+│       │       │   ├── model/        UTC+8 时间、十进制金额、结果和错误
+│       │       │   ├── network/      Ktor、Retry-After 冷却和内存缓存
+│       │       │   ├── security/     会话与生物识别保险箱契约
+│       │       │   ├── settings/     DataStore 外观偏好
+│       │       │   └── ui/           加载、空态、重试、Custom Tabs 和剪贴板
+│       │       └── feature/
+│       │           ├── auth/ · overview/ · analytics/
+│       │           └── keys/ · status/ · profile/
+│       └── test/java/com/hanserwei/krill_monitor/
+├── .github/workflows/ci.yml
+└── tools/release-apk.sh · tools/release-apk.test.sh
 ```
 
-脚本在 `dist/` 生成 `krill-monitor-0.2.3.apk`、`SHA256SUMS` 和 `ANDROID-SIGNING-CERT.txt`。保管好密钥库及密码，后续版本必须使用相同签名才能覆盖升级。
+## 签名与发布
 
-GitHub Actions 对推送 `master`、Pull Request 和标签运行检查。发布前在仓库 Secrets 配置 `ANDROID_KEYSTORE_BASE64`（PKCS#12 文件的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`；推送 `v*` 标签后，检查通过的发布流程签名 APK，使用 `docs/releases/<标签>.md` 创建 GitHub Release。发布新版本前应更新版本号、versionCode 和对应发行说明。
+[CI](.github/workflows/ci.yml) 会在推送 master、提交 Pull Request、推送版本标签和手动运行时构建调试版、运行单测和 Lint、测试 release 签名流程并上传调试 APK。标签发布任务单独保存 R8 的 `mapping.txt`。
 
-## 数据与限制
+本地发布使用工作区外的 PKCS#12 密钥库，别名为 `krill-monitor`，密钥密码与密钥库密码相同。设置 `ANDROID_KEYSTORE_PATH` 和 `ANDROID_KEYSTORE_PASSWORD` 后运行 `./tools/release-apk.sh v0.2.3`。标签必须匹配模块的 `versionName`。
 
-“记住登录”只保存账号会话令牌，不保存密码或验证码。Android 使用 Keystore 加密并排除备份与设备迁移；Web 使用同源脚本可读取的 localStorage。退出登录只清除本应用会话。Android Key 密文按官网用户隔离，不参与备份或设备迁移；卸载应用、移除安全锁屏或重置安全密钥可能导致本地副本不可恢复。
+[发布脚本](tools/release-apk.sh) 调用 `./gradlew assembleRelease`，随后执行 16 KiB 原生库对齐、签名和验签，检查包名、版本、SDK 和调试标志，并逐字节比对 APK 中的三份协议文件。输出为 `dist/krill-monitor-<版本>.apk`、`dist/SHA256SUMS` 和 `dist/ANDROID-SIGNING-CERT.txt`。
 
-账号数据缓存 5 分钟，公开渠道状态缓存 60 秒；手动刷新仍遵守服务端 429 限流。第三方 OAuth、企业工作区、白名单、消费限额以及余额回退配置编辑暂未实现。需要官网完成人机验证、邮箱绑定或条款确认时，请在官网处理。
+正式发布前更新 `versionCode` 和 `versionName`，添加 `docs/releases/<标签>.md`，配置仓库 Secrets 中的 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`，再推送对应的 `vX.Y.Z` 标签。
 
-[接口研究和历史联调记录](docs/krill-api.md)记录数据来源和接口限制，不能视为服务端协议保证。
+## 接口与许可
 
-## 许可证
-
-本项目代码按 [MIT License](LICENSE) 授权，第三方组件遵循各自许可证，详见 [第三方声明](THIRD_PARTY_NOTICES.md)。随附中文字体的完整 [SIL OFL 许可](shared/composeResources/files/NotoSansCJK-LICENSE.txt)保留在原处。项目内设计的 K 标识按本项目 MIT 许可使用；Krill 及其他服务商商标的权利属于各自权利人。
+[接口记录](docs/krill-api.md)保存后续接入所需的历史背景。项目使用 [MIT License](LICENSE)，第三方组件见[第三方声明](THIRD_PARTY_NOTICES.md)。修改协议时请同步更新 `app/src/main/assets/licenses/`，由[发布测试](tools/release-apk.test.sh)校验。
