@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.rounded.BarChart
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SpaceDashboard
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
@@ -37,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
@@ -47,6 +51,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
@@ -63,10 +68,13 @@ import com.hanserwei.krill_monitor.core.ui.WebPage
 import com.hanserwei.krill_monitor.core.ui.rememberCopyText
 import com.hanserwei.krill_monitor.core.ui.rememberOpenWebPage
 import com.hanserwei.krill_monitor.feature.analytics.AnalyticsScreen
+import com.hanserwei.krill_monitor.feature.announcements.AnnouncementRepository
+import com.hanserwei.krill_monitor.feature.announcements.AnnouncementsScreen
 import com.hanserwei.krill_monitor.feature.auth.AuthScreen
 import com.hanserwei.krill_monitor.feature.auth.AuthRepository
 import com.hanserwei.krill_monitor.feature.keys.KeysScreen
 import com.hanserwei.krill_monitor.feature.overview.OverviewScreen
+import com.hanserwei.krill_monitor.feature.overview.OverviewRepository
 import com.hanserwei.krill_monitor.feature.profile.AboutScreen
 import com.hanserwei.krill_monitor.feature.profile.LicenseScreen
 import com.hanserwei.krill_monitor.feature.profile.ProfileScreen
@@ -78,6 +86,8 @@ internal fun KrillApp(
     onSignOut: () -> Unit,
     auth: AuthRepository,
     publicClient: PublicClient,
+    announcements: AnnouncementRepository,
+    overview: OverviewRepository?,
     vault: LocalKeyVault,
     appearance: Appearance,
     onModeChange: (ThemeMode) -> Unit,
@@ -117,6 +127,17 @@ internal fun KrillApp(
                         )
                     },
                     actions = {
+                        if (tab == Tab.Overview) {
+                            val unread by announcements.unread.collectAsStateWithLifecycle(false)
+                            IconButton(onClick = { navigator.open(Route.Announcements) }) {
+                                BadgedBox(badge = { if (unread) Badge() }) {
+                                    Icon(
+                                        Icons.Outlined.Notifications,
+                                        stringResource(if (unread) R.string.announcements_unread else R.string.announcements),
+                                    )
+                                }
+                            }
+                        }
                         IconButton(onClick = about) {
                             Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.about))
                         }
@@ -167,15 +188,19 @@ internal fun KrillApp(
                 entry<Route.Home> { home ->
                     val requireLogin = login.takeIf { session == SessionState.Guest }
                     when (home.tab) {
-                        Tab.Overview -> OverviewScreen(
-                            session = session,
-                            onLogin = login,
-                            onAnalytics = { navigator.select(Tab.Analytics) },
-                            onKeys = { navigator.select(Tab.Keys) },
-                            onStatus = { navigator.select(Tab.Status) },
-                            onPricing = { openWebPage(WebPage.Pricing) },
-                        )
-                        Tab.Analytics -> AnalyticsScreen(requireLogin)
+                        Tab.Overview -> key(overview) {
+                            OverviewScreen(
+                                repository = overview,
+                                announcements = announcements,
+                                snackbar = snackbar,
+                                openWebPage = openWebPage,
+                                onLogin = login,
+                                onAnalytics = { navigator.select(Tab.Analytics) },
+                                onKeys = { navigator.select(Tab.Keys) },
+                                onStatus = { navigator.select(Tab.Status) },
+                            )
+                        }
+                        Tab.Analytics -> key(overview) { AnalyticsScreen(overview, login) }
                         Tab.Keys -> key(session) { KeysScreen(requireLogin, vault, snackbar) }
                         Tab.Status -> key(session) {
                             StatusScreen(
@@ -197,6 +222,9 @@ internal fun KrillApp(
                             openWebPage = openWebPage,
                         )
                     }
+                }
+                entry<Route.Announcements> {
+                    AnnouncementsScreen(announcements, copy) { openWebPage(WebPage.Announcements) }
                 }
                 entry<Route.Login> {
                     AuthScreen(
@@ -222,6 +250,7 @@ private val Route.title
     get() = when (this) {
         is Route.Home -> tab.label
         Route.Login -> R.string.login
+        Route.Announcements -> R.string.announcements
         Route.About -> R.string.about
         is Route.Document -> license.title
     }

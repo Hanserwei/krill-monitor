@@ -62,6 +62,25 @@ class NetworkTest {
     }
 
     @Test
+    fun absoluteRetryAfterUsesServerTimeAndPreventsForcedReloads() = runTest {
+        val engine = MockEngine {
+            respond("", HttpStatusCode.TooManyRequests, headersOf(
+                HttpHeaders.Date to listOf("Tue, 10 Nov 2026 12:00:00 GMT"),
+                HttpHeaders.RetryAfter to listOf("Tue, 10 Nov 2026 12:03:00 GMT"),
+            ))
+        }
+        HttpClient(engine).use { client ->
+            val clock = TestTimeSource()
+            val cache = RequestCache<Unit>(60.seconds, clock)
+            val response = cache.get { client.requestJson("/api/request-logs/stats") { } }
+            assertEquals(KrillResult.Failure(KrillError.RateLimited(180.seconds)), response)
+            clock += 90.seconds
+            assertEquals(KrillResult.Failure(KrillError.RateLimited(90.seconds)),
+                cache.get(refresh = true) { error("cooldown is still active") })
+        }
+    }
+
+    @Test
     fun nonJsonSuccessIsAnInvalidResponse() = runTest {
         val engine = MockEngine { respond("invalid", headers = headersOf(HttpHeaders.ContentType, "text/html")) }
         HttpClient(engine) { followRedirects = false }.use { client ->

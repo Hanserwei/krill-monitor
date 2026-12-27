@@ -9,26 +9,36 @@ import com.hanserwei.krill_monitor.core.network.PublicClient
 import com.hanserwei.krill_monitor.core.network.createKrillClient
 import com.hanserwei.krill_monitor.core.security.EncryptedSessionFile
 import com.hanserwei.krill_monitor.core.security.SessionStore
+import com.hanserwei.krill_monitor.core.settings.SitePreferences
+import com.hanserwei.krill_monitor.feature.announcements.AnnouncementRepository
 import com.hanserwei.krill_monitor.feature.auth.AuthRepository
+import com.hanserwei.krill_monitor.feature.overview.OverviewRepository
 import java.io.File
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
-internal class AccountViewModel(filesDir: File) : ViewModel() {
+internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewModel() {
     private val http = createKrillClient(anonymous = false)
     private val anonymous = createKrillClient(anonymous = true)
     val sessions = SessionStore(EncryptedSessionFile(filesDir))
     private val account = AccountClient(http, sessions)
     val auth = AuthRepository(http, sessions, account)
     val publicClient = PublicClient(anonymous)
+    val announcements = AnnouncementRepository(anonymous, site)
+    var overview: OverviewRepository? = null
+        private set
     val restoring = MutableStateFlow(true)
     private val messages = Channel<Int>(Channel.CONFLATED)
     val notices = messages.receiveAsFlow()
 
     init {
         sessions.onReset(publicClient::clear)
+        sessions.onReset {
+            overview?.clear()
+            overview = sessions.current.user?.let { OverviewRepository(account, anonymous, site::deviceId) }
+        }
         viewModelScope.launch {
             sessions.invalidations.collect { messages.trySend(R.string.session_invalidated) }
         }

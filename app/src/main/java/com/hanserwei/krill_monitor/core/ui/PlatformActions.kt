@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 
 enum class WebPage(val url: String) {
     SignIn("https://www.krill-code.com/login"),
+    Dashboard("https://www.krill-code.com/app"),
+    Recharge("https://www.krill-code.com/app/shop?tab=balance"),
+    Announcements("https://www.krill-code.com/app/announcements"),
     Status("https://www.krill-code.com/app/status"),
     Pricing("https://www.krill-code.com/app/pricing"),
     Support("https://www.krill-code.com/app/tickets"),

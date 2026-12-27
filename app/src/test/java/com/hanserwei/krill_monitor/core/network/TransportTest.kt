@@ -66,7 +66,7 @@ class TransportTest {
     }
 
     @Test
-    fun onlyIntegerSecondsAreServerAdviceAndUnrelatedErrorsAreNotAccountLocks() = runTest {
+    fun invalidOrExpiredAdviceIsIgnoredAndUnrelatedErrorsAreNotAccountLocks() = runTest {
         val variations = mapOf(
             "0" to 0.seconds, "120" to 120.seconds, "-1" to null, "+10" to null,
             "1.5" to null, "Tue, 10 Nov 2026 12:00:00 GMT" to null, "999999999999999999999" to null,
@@ -76,7 +76,10 @@ class TransportTest {
                 respond(
                     """{"error":{"type":"rate_limit_error","message":"$LOCKED_MESSAGE"}}""",
                     HttpStatusCode.TooManyRequests,
-                    headersOf(HttpHeaders.RetryAfter, header),
+                    headersOf(
+                        HttpHeaders.RetryAfter to listOf(header),
+                        HttpHeaders.Date to listOf("Wed, 11 Nov 2026 12:00:00 GMT"),
+                    ),
                 )
             }
             HttpClient(engine).use { http ->

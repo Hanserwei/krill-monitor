@@ -2,7 +2,47 @@
 
 本文依据 Superba 上游源码的固定版本 [`3ecc0db00f0b536ee070d6cb1c56e01566b3115a`](https://github.com/krill-lab/superba/tree/3ecc0db00f0b536ee070d6cb1c56e01566b3115a) 整理，是客户端使用方式的记录，不是服务端协议保证。末尾记录了实际只读联调结果；权限与统计归属仍需以服务端契约为准。
 
-> 本文保存历史接口研究、旧版客户端行为与联调结果，供后续接入参考。本次重构已接入应用内登录、访客服务和本机保险库，实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
+> 新版概览与公告使用下节的官网契约。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
+
+## 个人中心与系统公告（2026-12-27 复核）
+
+对照 [个人中心](https://www.krill-code.com/app)、[系统公告](https://www.krill-code.com/app/announcements) 当日发布的 [API 包装](https://www.krill-code.com/assets/api-32Yh6QFR.js)、[概览](https://www.krill-code.com/assets/DashboardPage-BgTjFqli.js)、[公告页](https://www.krill-code.com/assets/AnnouncementsPage-BsQpuyra.js) 与 [入口及验证流程](https://www.krill-code.com/assets/index-Bb-zgERn.js)。下列路径相对 `https://www.krill-code.com`，成功包为 `{"success":true,"code":0,"data":…}`。本次只读取公开资源和匿名 GET，未登录、未提交任何真实写操作。账号字段依据官网调用方和下文历史只读联调，未证明所有字段始终存在。金额接受十进制字符串或数值。
+
+### 概览读取
+
+| 请求 | 使用的 data 字段与语义 |
+| --- | --- |
+| `GET /api/auth/me` | `id`、`name`、`email`、`tos_accepted`、`credit_balance_usd`。以登录或恢复时确认的身份绑定会话，刷新时复核身份。 |
+| `GET /api/subscription` | `subscriptions[]`、`request_count_quota`、`credit_balance_usd`、`welfare_balance_usd`。每项含 `subscription_id`、`status`、`refund_hold`、`subscription_start_at`、`subscription_end_at`、`plan`、`quota` 及下述总额。 |
+| `GET /api/endpoint-settings/me` | 用 `routes[].key` 将 `plan.entry_route_keys[]` 映射为 `routes[].name`，无映射时保留原键。官网[名称替换](https://www.krill-code.com/assets/i18n-DZSQauVb.js)将海外线路、三网 CDN 分别显示为全球线路、优化 CDN。 |
+| `GET /api/credits` | 通用赠金为 `welfare_balance_usd` 限制在 0 到 `max(balance_usd, 0)` 之间的金额。主余额从 `balance_usd` 扣除此项。不可退赠金另计 `channel_credits[].balance_usd` 中的正数。官网充值入口为 [商城余额页](https://www.krill-code.com/app/shop?tab=balance)。 |
+| `POST /api/request-logs/stats` | `total_cost_usd`、`total_requests`、`success_requests`、`failed_requests`、`channel_cache_rates[]`（`channel_id`、`channel_name`、`cache_rate` 为比例）。[总体缓存率](https://www.krill-code.com/assets/cacheRate-DJk4OOFt.js)优先用 `cache_rate_read_tokens / cache_rate_eligible_tokens`，这对字段不齐时用 `cache_read_input_tokens / (input_tokens + cache_creation_input_tokens + cache_read_input_tokens)`。 |
+| `POST /api/request-logs/quota-summary` | 套餐消费为 `same_day_quota_charged_usd + carryover_quota_charged_usd`，余额消费取 `total_credit_cost_usd`。这两项由独立接口提供。 |
+
+官网概览按[北京时间](https://www.krill-code.com/assets/DateRangePicker-BRLAv8bl.js)从当日零点查到当前分钟。Android 沿用下文完整自然日口径，两个统计接口和日志共用 `{"start_time":"2026-12-27T00:00:00","end_time":"2026-12-27T23:59:59"}`，列表附加 `page` 和 `page_size`。统计按会话及北京时间日期缓存 5 分钟，手动刷新仍受 429 冷却约束。缺少必要运算字段或分母无效则显示「—」。
+
+客户端按接口保留冷却，跨日期、翻页和重新打开表单都不提前解除。支持整数秒以及未来 HTTP 日期形式的 `Retry-After`，日期形式优先与服务端 `Date` 比较。缺少有效建议时仅在本机防重 60 秒。刷新失败保留同会话、同日的成功结果，标注缓存。重置卡和邀请成功写入后先更新对应卡片，再重新读取列表。
+
+- `plan.name`、`plan.billing_type`、`plan.duration_days` 决定展示。周卡 `usd_weekly` 用 `max(quota.daily_limit_usd - quota.used_usd, 0)`，周期为 `quota.window_start_at` 至 `quota.window_reset_at - 1s`，若重置与 `subscription_end_at` 是同一时刻则保留该时刻。至少 14 天另展示 `total_remaining_usd / total_limit_usd`。月卡 `usd_monthly` 用上述 quota 窗口字段，日卡 `usd_daily` 用订阅顶层 `total_limit_usd` 与 `total_used_usd`。
+- Credits 由 `plan.total_credits` 或 `quota.limit_credits` 识别，读取 `quota.remaining_credits / quota.limit_credits`。美元与 Credits 进度均为剩余比例。`request_count` 用响应顶层 `request_count_quota` 的 `used_5h / limit_5h`、`used_weekly / limit_weekly`、`used_monthly / limit_monthly`，缺少该对象时官网仅列 `plan.rate_limit_5h`、`rate_limit_weekly`、`rate_limit_monthly`。未知类型不推算美元。
+
+### 资产工具
+
+| 操作 | 请求与 JSON 正文 | 官网读取的 data |
+| --- | --- | --- |
+| 套餐码、额度码 | `POST /api/redeem`，`{"code":"去除首尾空白后的原码"}` | `code_type == "plan"` 对应套餐，其余有值分支显示额度。个人中心统一使用此入口。 |
+| 重置卡列表 | `GET /api/reset-cards` | `items[]` 含 `id, plan_name, cap_usd, status, expired, expires_at, used_at, granted_usd, note`。0 且未过期为未使用，1 已使用，2 作废。可选目标仅取 `usable_subscriptions[]`，字段有 `subscription_id, plan_name, quota_date, window_used_usd, window_limit_usd`。 |
+| 使用预览 | `GET /api/reset-cards/{id}/preview?subscription_id={subscription_id}` | `used_before, grant_usd, remaining_after`。仅预览成功且 `grant_usd > 0` 时允许确认。 |
+| 确认使用 | `POST /api/reset-cards/{id}/apply`，`{"subscription_id":123}` | `grant_usd`。恢复仅限该订阅本周，不可撤销。 |
+| 好友体验卡 | `GET /api/gift-trial/vouchers` | `enabled`、`gift_plan`（`name, quota_usd, billing_type, duration_days`）、`purchase_grant[]`（`plan_id, plan_name, count`）、`items[]`（`id, source_subscription_id, status, recipient_email, claimed_user_masked, claimed_at`）。按来源订阅分组，`unassigned` 可送，`pending` 可改或撤回，`claimed` 已领取，`expired/revoked` 失效。 |
+| 首次发送或修改收件人 | `POST /api/gift-trial/vouchers/{id}/assign`，`{"email":"friend@example.org"}` | 返回更新后的单张卡，`email_sent` 标记邮件是否发出。官网要求未注册邮箱，不支持加号别名。 |
+| 撤回 | `POST /api/gift-trial/vouchers/{id}/unassign`，`{}` | 返回更新后的单张卡。 |
+
+体验卡接口都带安装级随机 UUID 请求头 `X-Device-Id`。发放与改邮箱还调用官网 Turnstile 流程，携带 `X-Turnstile-Token`。本次匿名 [auth-settings](https://www.krill-code.com/api/public/auth-settings) 返回 `turnstile_enforced=true` 且配置了站点密钥。配置了验证、强制验证或设置无法确认时交由官网个人中心完成，应用不传递登录态、邮箱或验证码到 URL。撤回不需要该验证。以上四个 POST 的路径与正文可由前端确认，真实成功回包与业务拒绝分支仍待授权联调，尤其是非套餐 `code_type` 的具体枚举值。只发送一次，超时不自动重试。
+
+### 公告与未读
+
+匿名实测 [精简列表](https://www.krill-code.com/api/public/announcements?lean=1) 和 [完整列表](https://www.krill-code.com/api/public/announcements) 均为 `GET`，返回 `data.items[]`，每项有 `id, title, content, summary, created_at, updated_at`。精简版 `content` 为空，适合铃铛。完整版是 HTML，含内嵌图片，本次约 3.9 MiB，单独使用 8 MiB 匿名上限。未见标签字段，按标题或正文在本机归类。官网按 `updated_at` 倒序，以首项更新时间标记已读。应用用 DataStore 保存已打开的最新时间戳，不调用账号强制公告的已读接口。
 
 ## 线路与鉴权
 

@@ -12,9 +12,7 @@
     <string name="copied">已复制到剪贴板</string>
     <string name="guest">访客</string>
     <string name="hello_guest">你好，访客</string>
-    <string name="hello_user">你好，%1$s</string>
     <string name="guest_summary">无需登录即可查看渠道状态、测速和浏览模型。</string>
-    <string name="member_summary">账户概览正在准备中，暂时没有可展示的数据。</string>
     <string name="login">登录</string>
     <string name="login_title">登录 Krill</string>
     <string name="login_note">使用官网账号登录此设备</string>
@@ -61,7 +59,6 @@
     <string name="account_features">账户功能</string>
     <string name="usage_title">用量统计</string>
     <string name="usage_locked">登录后可按北京时间（UTC+8）查看每日费用、请求数和 Token 用量。</string>
-    <string name="usage_empty">用量趋势和模型明细正在准备中。</string>
     <string name="keys_title">密钥管理</string>
     <string name="keys_locked">登录后可管理账户的 API 密钥。查看本机保存的密钥需要系统认证。</string>
     <string name="keys_empty">此账号在本机还没有保存的密钥。</string>

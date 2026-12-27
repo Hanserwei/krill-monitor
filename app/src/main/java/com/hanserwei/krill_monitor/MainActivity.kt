@@ -19,13 +19,17 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.hanserwei.krill_monitor.core.designsystem.KrillTheme
 import com.hanserwei.krill_monitor.core.security.createVault
 import com.hanserwei.krill_monitor.core.settings.AppearancePreferences
+import com.hanserwei.krill_monitor.core.settings.SitePreferences
 import com.hanserwei.krill_monitor.core.settings.appearanceStore
+import com.hanserwei.krill_monitor.core.settings.siteStore
 import com.hanserwei.krill_monitor.core.ui.LoadingState
 import com.hanserwei.krill_monitor.navigation.KrillApp
 
 class MainActivity : ComponentActivity() {
     private val account by viewModels<AccountViewModel> {
-        viewModelFactory { initializer { AccountViewModel(application.noBackupFilesDir) } }
+        viewModelFactory {
+            initializer { AccountViewModel(application.noBackupFilesDir, SitePreferences(application.siteStore)) }
+        }
     }
     private val vault by lazy { createVault(account.sessions) }
 
@@ -75,6 +79,8 @@ class MainActivity : ComponentActivity() {
                         onSignOut = account::signOut,
                         auth = account.auth,
                         publicClient = account.publicClient,
+                        announcements = account.announcements,
+                        overview = account.overview,
                         vault = vault,
                         appearance = appearance,
                         onModeChange = model::setMode,

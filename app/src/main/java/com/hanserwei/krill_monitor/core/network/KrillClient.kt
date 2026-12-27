@@ -24,7 +24,13 @@ import io.ktor.http.isSuccess
 import io.ktor.util.AttributeKey
 import io.ktor.utils.io.readBuffer
 import java.io.IOException
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -142,6 +148,7 @@ internal suspend fun <T> HttpClient.requestJson(
     token: String? = null,
     method: HttpMethod = HttpMethod.Get,
     body: JsonObject? = null,
+    deviceId: String? = null,
     onUnauthorized: suspend () -> Unit = {},
     decode: (JsonElement) -> T,
 ): KrillResult<T> = withContext(Dispatchers.IO) {
@@ -151,6 +158,7 @@ internal suspend fun <T> HttpClient.requestJson(
         prepareKrillRequest(SITE + path, token) {
             this.method = method
             header(HttpHeaders.Accept, "application/json")
+            if (deviceId != null) header("X-Device-Id", deviceId)
             if (content != null) setBody(content)
         }.execute { response ->
             when {
@@ -191,9 +199,23 @@ private suspend fun HttpResponse.boundedText(limit: Int): String? {
 
 private const val LOCKED = "account temporarily locked due to too many failed attempts"
 
+private fun String.httpDate(): Instant? = try {
+    ZonedDateTime.parse(this, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+} catch (_: DateTimeParseException) {
+    null
+}
+
+private fun HttpResponse.retryDelay(): Duration? {
+    val value = headers.getAll(HttpHeaders.RetryAfter)?.singleOrNull()?.trim() ?: return null
+    if (value.all { it in '0'..'9' }) return value.toLongOrNull()?.seconds?.takeIf { it.isFinite() }
+    val until = value.httpDate() ?: return null
+    // Both dates originate at the server so local device clock drift cannot shorten a cooldown.
+    val start = headers[HttpHeaders.Date]?.httpDate() ?: Instant.now()
+    return (until.toEpochMilli() - start.toEpochMilli()).milliseconds.takeIf { it.isPositive() }
+}
+
 private suspend fun HttpResponse.rateLimit(limit: Int): KrillError.RateLimited {
-    val retry = headers.getAll(HttpHeaders.RetryAfter)?.singleOrNull()?.trim()
-        ?.takeIf { it.all { c -> c in '0'..'9' } }?.toLongOrNull()?.seconds?.takeIf { it.isFinite() }
+    val retry = retryDelay()
     val root = try {
         boundedText(limit)?.let { Json.parseToJsonElement(it) as? JsonObject }
     } catch (_: SerializationException) {

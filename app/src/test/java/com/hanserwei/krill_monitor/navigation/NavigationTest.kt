@@ -24,6 +24,15 @@ class NavigationTest {
     }
 
     @Test
+    fun announcementsStackOnceAboveOverviewAndRestore() {
+        repeat(2) { navigator.open(Route.Announcements) }
+        assertEquals(listOf(root, Route.Announcements), stack)
+        assertEquals(stack, Json.decodeFromString<List<Route>>(Json.encodeToString(stack.toList())))
+        navigator.back()
+        assertEquals(listOf(root), stack)
+    }
+
+    @Test
     fun loginAndDocumentsReturnToTheirCaller() {
         navigator.select(Tab.Keys)
         navigator.open(Route.Login)

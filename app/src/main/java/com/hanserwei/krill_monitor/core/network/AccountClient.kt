@@ -19,7 +19,17 @@ internal fun validToken(token: String) =
 internal class AccountClient(
     private val http: HttpClient,
     private val sessions: SessionStore,
+    private val bound: Session? = null,
 ) {
+    /** An old form or a queued query must never be submitted as a later login. */
+    fun forCurrentSession() = AccountClient(http, sessions, sessions.current)
+    val isCurrent get() = sessions.current === bound && bound.user != null
+
+    suspend fun checkIdentity(): KrillResult<Unit> = get("/api/auth/me") { data ->
+        require(data is JsonObject && data["tos_accepted"] != JsonPrimitive(false))
+        require((data["id"] as? JsonPrimitive)?.longOrNull == requireNotNull(bound?.user).userId)
+    }
+
     suspend fun restore(): KrillResult<Unit> {
         val expected = sessions.current
         val stored = sessions.remembered()
@@ -48,24 +58,31 @@ internal class AccountClient(
         }
     }
 
-    suspend fun <T> get(path: String, decode: (JsonElement) -> T) =
-        authenticated(path, HttpMethod.Get, null, decode)
+    suspend fun <T> get(path: String, deviceId: String? = null, decode: (JsonElement) -> T) =
+        authenticated(path, HttpMethod.Get, null, deviceId, decode)
 
     /** Creation and rotation always send a body, including a zero-length body for rotation. */
-    suspend fun <T> postOnce(path: String, body: JsonObject? = null, decode: (JsonElement) -> T) =
-        authenticated(path, HttpMethod.Post, body, decode)
+    suspend fun <T> postOnce(
+        path: String,
+        body: JsonObject? = null,
+        deviceId: String? = null,
+        decode: (JsonElement) -> T,
+    ) = authenticated(path, HttpMethod.Post, body, deviceId, decode)
 
     private suspend fun <T> authenticated(
         path: String,
         method: HttpMethod,
         body: JsonObject?,
+        deviceId: String?,
         decode: (JsonElement) -> T,
     ): KrillResult<T> {
         val session = sessions.current
+        if (bound != null && session !== bound) return KrillResult.Failure(KrillError.Unauthorized)
         val token = session.token ?: return KrillResult.Failure(KrillError.Unauthorized)
-        val result = http.requestJson(path, token = token, method = method, body = body, onUnauthorized = {
-            sessions.clear(session)
-        }, decode = decode)
+        val result = http.requestJson(
+            path, token = token, method = method, body = body, deviceId = deviceId,
+            onUnauthorized = { sessions.clear(session) }, decode = decode,
+        )
         return if (sessions.current === session) result else KrillResult.Failure(KrillError.Unauthorized)
     }
 }
