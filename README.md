@@ -4,6 +4,8 @@ Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端�
 
 **最低系统 Android 14（`minSdk 34`）**，目标 SDK 37，编译 SDK 37.2。访客可以先查看公告、渠道状态、测速、浏览模型和生成示例配置。个人服务需使用官网账号登录。
 
+> **从 v0.2.3 升级前**，请确认设备运行 Android 14 或更高版本，并在旧版中妥善保存仍需使用的 API Key。新版需重新登录，不会自动导入旧版本机密钥库。详见 [v0.3.0 发布说明](docs/releases/v0.3.0.md)。
+
 ## 当前功能
 
 | 标签 | 可用内容 |
@@ -160,7 +162,7 @@ git diff --check
 
 [CI](.github/workflows/ci.yml) 会在推送 master、提交 Pull Request、推送版本标签和手动运行时构建调试版、运行单测和 Lint、测试 release 签名流程并上传调试 APK。标签发布任务单独保存 R8 的 `mapping.txt`。
 
-本地发布使用工作区外的 PKCS#12 密钥库，别名为 `krill-monitor`，密钥密码与密钥库密码相同。设置 `ANDROID_KEYSTORE_PATH` 和 `ANDROID_KEYSTORE_PASSWORD` 后运行 `./tools/release-apk.sh v0.2.3`。标签必须匹配模块的 `versionName`。
+本地发布使用工作区外的 PKCS#12 密钥库，别名为 `krill-monitor`，密钥密码与密钥库密码相同。设置 `ANDROID_KEYSTORE_PATH` 和 `ANDROID_KEYSTORE_PASSWORD` 后运行 `./tools/release-apk.sh v0.3.0`。标签必须匹配模块的 `versionName`。
 
 [发布脚本](tools/release-apk.sh) 调用 `./gradlew assembleRelease`，随后执行 16 KiB 原生库对齐、签名和验签，检查包名、版本、SDK 和调试标志，并逐字节比对 APK 中的三份协议文件。输出为 `dist/krill-monitor-<版本>.apk`、`dist/SHA256SUMS` 和 `dist/ANDROID-SIGNING-CERT.txt`。
 
