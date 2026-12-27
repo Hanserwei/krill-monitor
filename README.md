@@ -1,6 +1,8 @@
 # Krill Monitor
 
-Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端，与 Krill 官方无隶属关系。
+Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端，与 Krill 官方无隶属关系。使用 Kotlin、Jetpack Compose、Material 3 Expressive 和 Navigation 3 构建。
+
+**最低系统 Android 14（`minSdk 34`）**，目标 SDK 37，编译 SDK 37.2。访客可以先查看公告、渠道状态、测速、浏览模型和生成示例配置。个人服务需使用官网账号登录。
 
 ## 当前功能
 
@@ -10,9 +12,14 @@ Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端�
 | 统计 | 登录后查看 24 小时、7 天或 30 天的用量分析，按时段、模型、密钥等筛选请求日志 |
 | 密钥 | 搜索和管理 API Key，配置渠道、余额扣费、IP 白名单及限额，查看单 Key 用量和请求日志 |
 | 状态 | 匿名查看渠道历史与性能，并发测速三条线路，在原生模型广场筛选模型、查看报价和试算倍率 |
-| 我的 | 登录与退出、跟随系统、浅色或深色，切换动态取色，打开官网服务和本地开源许可 |
+| 我的 | 账号资料与安全、余额告警、工单、订单与拼团、开票记录、配置助手、家庭、推广返利、摇摇卡、外观和许可 |
 
-默认跟随系统并开启 Material You 动态取色。关闭动态取色后使用 Krill 品牌色。外观保存在 Preferences DataStore。各页右上角可打开「关于应用」，点按版本号可复制。
+## 外观与设备适配
+
+- Material 3 Expressive 使用分组圆角 ListItem、动态按钮形状、折叠顶栏和动效主题。默认跟随系统并开启 Material You 动态取色。在「我的 → 外观与主题」切换浅色、深色或关闭动态取色使用品牌色，设置保存在 Preferences DataStore。
+- 手机上使用五项底部导航，宽屏和较矮的横屏采用侧栏。可用宽度至少 840 dp 时「我的」分两栏显示。WindowManager 报告分隔铰链时避开铰链，桌面姿态使用上半屏。
+- 使用系统 sp 字号以适应 Android 14+ 非线性字体缩放。大字号下标签可横向滚动、操作按钮可换行、指标卡可转为单列。图标按钮提供朗读说明，交互目标至少 48 dp。子页支持系统预测性返回。
+- 顶栏「关于应用」和「我的 → 开源协议与第三方声明」均可离线打开 `assets/licenses/` 中的 MIT、Apache 2.0 与第三方声明。点按版本号即可复制。
 
 ## 概览与系统公告
 
@@ -44,33 +51,56 @@ Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端�
 - **线路测速**并发请求三条线路的 `/v1/models`，只计到响应头，超时 6 秒。HTTP 200 和 401 参与推荐。本机 HTTP 往返耗时 ≠ 模型推理首字延迟。点复制图标可取得不含路径的 BASE_URL，最后一次成功推荐保存在本机 DataStore。
 - **模型广场**支持模型名搜索、速度切换和组合筛选。点模型名复制，点长上下文选项切换报价。`/M` 表示每百万 Tokens。首选全球线路，公开价格缓存 5 分钟，可下拉刷新。接入点用于切换线路倍率，公开渠道分组只用于浏览。官网匿名接口未提供账号渠道倍率，选择试算倍率后显示本机参考价，实际扣费以账号账单为准。
 
+## 我的与个人服务
+
+账户卡使用昵称首字头像，显示邮箱、ID、当前订阅、北京时间到期日、钱包和赠金。下拉刷新只读取身份、钱包和订阅。退出需再次确认。
+
+| 入口 | 应用内操作 | 由 Chrome Custom Tabs 打开的官网操作 |
+| --- | --- | --- |
+| 账号设置 | 查看 Linux.do 绑定、验证码换绑邮箱、以旧密码或邮箱验证码改密、查看和开启 TOTP。将手动密钥录入验证器后用 6 位动态码确认 | 官网启用人机验证时在对应页面获取验证码，关闭两步验证也在官网处理 |
+| 余额告警 | 设置非负美元阈值，选择关闭、邮件、飞书 Lark、企业微信 WeCom 或钉钉 DingTalk Webhook。邮件留空使用登录邮箱，Webhook 只接受 HTTPS | 官网账号告警页 |
+| 工单中心 | 查看状态与摘要、聊天线程、新建和回复。使用 Android Photo Picker 选择单张图片，Coil 3 显示附件。已关闭工单停止回复 | 官网入口暂停时可查看受理说明和特殊工单 |
+| 我的订单与拼团 | 展开订单核对原价、优惠、实付和支付时间，查看累计实付、拼团角色和个人结算额度、开票记录 | 继续支付、选择订单申请开票 |
+| 拼团大厅 | 查看倒计时、人数进度、当前和下档额度，复制拼团码 | 按拼团码直达参团页面 |
+| 我的家庭 | 创建和查看家庭组，组织者可设置每位成员的日、周、月消费上限，留空不限。含待接受邀请最多 5 人 | 邀请和移除成员等管理操作 |
+| 推广返利 | 查看可用、待入账、提现中、累计提现四项指标，绑定邀请码、复制专属链接、翻阅返利和提现记录 | 实名提现 |
+| 疯狂摇摇摇 | 查看本轮累计消耗、剩余卡片及到期时间、摇奖记录 | 摇奖、选择重置套餐和领奖 |
+| 其他入口 | 本地生物识别密钥库说明、官方社群指引 | 充值、商店、家宽 IP、视觉创作。社群入口打开官方 Telegram 机器人，需自行发送订单号 |
+
+**配置助手**按渠道、模型、客户端和线路组合生成片段。登录后关联官网渠道与模型路由，访客使用公开模型目录。默认带入「状态 → 线路测速」最近一次的最快可用线路，没有结果或渠道不支持时回退到全球线路。图形客户端提供需要逐项填写的字段，命令行工具提供对应配置片段。可复制或调用系统分享，应用不会读取保险库或将真实 API Key 写入配置。
+
+支持 15 款客户端，包括 Claude Code、Codex、Cursor、Cherry Studio、OpenCode、OpenClaw、Hermes、dsh、Grok Build、TRAE SOLO、WorkBuddy、ZCode、Read Frog、Kiss Translator 和沉浸式翻译。各渠道按官网教程显示适用选项。
+
+官网浏览器与应用会话相互独立。支付、实名提现、人机验证和未确认契约的写操作只在对应官网页面完成。操作后可返回刷新。工单图片随正文内联提交，客户端限制为每张 2 MiB，不申请存储权限。请在发送前自行遮挡敏感信息。密码、验证码、TOTP 密钥、Webhook 地址和工单草稿不写入导航栈或本机文件，页面重建后需重新填写。
+
 ## 登录和本机安全
 
 - 登录页可切换邮箱验证码和密码登录。发码前仅在官网明确返回 `turnstile_enforced=false` 时继续。官网要求人机验证或设置无法确认时，可通过 Custom Tabs 打开官网。Google、GitHub 和 Linux.do 登录只在浏览器中生效。
 - 邮箱验证码支持粘贴 1～6 位，TOTP 使用独立的 6 位数字输入框。验证码重发遵循服务端间隔。间隔缺失时在当前会话按规范化邮箱防重。账号锁定只展示服务端提供的重试建议。
 - 「记住登录」默认关闭。开启后仅将 Android Keystore 加密的 JWT 写入本机。登录和恢复都需要 `/api/auth/me` 确认身份。退出或账号请求收到 401 时立即清除本应用会话和缓存，保留隔离的密钥密文。
-- 账号请求只访问 `https://www.krill-code.com`，响应上限 2 MiB。匿名渠道状态和公告响应上限 8 MiB。两者均禁用 Cookie 和重定向。三条线路独立测速，返回 401 表示匿名请求已到达服务端。
+- 账号请求只访问 `https://www.krill-code.com`。一般账号响应上限 2 MiB，含内联图片的工单接口、匿名渠道状态和公告为 8 MiB。两者均禁用 Cookie 和重定向。三条线路独立测速，返回 401 表示匿名请求已到达服务端。
 - 保险库按用户和密钥 ID 隔离，使用 AES-256-GCM 和 Android Keystore RSA-OAEP 封装。每次查看或复制均要求强生物识别或设备锁屏凭据。应用退到后台时取消认证、清空可见密钥。会话和保险库位于 `noBackupFilesDir`，云备份和设备迁移仅允许外观设置。
 
 ## 开发与验收
 
-使用 JDK 25 和 Android SDK，配置环境变量 `ANDROID_HOME` 或在本地 `local.properties` 中设置 `sdk.dir`。使用 Android Studio 打开工程根目录。命令行环境可执行以下命令。
+使用 JDK 25、Gradle Wrapper 9.9.4、AGP 9.5.3、Kotlin 2.5.0、Android SDK 37.2 和 Build Tools 37.0.0。配置环境变量 `ANDROID_HOME` 或在本地 `local.properties` 中设置 `sdk.dir`。使用 Android Studio 打开工程根目录。命令行环境可执行以下命令。
 
 ```sh
 export ANDROID_HOME="$HOME/Android/Sdk"
 "$ANDROID_HOME/cmdline-tools/latest/bin/android" sdk install platforms/android-37.2
 "$ANDROID_HOME/cmdline-tools/latest/bin/android" sdk install build-tools/37.0.0
 
-./gradlew assembleDebug
 ./gradlew testDebugUnitTest
-./gradlew lintDebug
+./gradlew assembleDebug
 ./gradlew assembleRelease
 bash tools/release-apk.test.sh
+git diff --check
+./gradlew lintDebug
 ```
 
 - 调试版位于 `app/build/outputs/apk/debug/app-debug.apk`。
 - 经 R8 完整优化和资源压缩的未签名版位于 `app/build/outputs/apk/release/app-release-unsigned.apk`。
-- 测试使用 Ktor MockEngine、可控时钟和临时目录，覆盖认证流程、响应上限、一次性写入、匿名请求隔离、渠道历史聚合、测速超时与推荐、模型筛选与多模态报价、会话失效、密钥编解码与隔离、轮换保护、渠道互斥、白名单和限额校验、缓存、外观设置、路由栈、北京时间分桶、协议映射、日志筛选与分页。JVM 测试使用临时密钥，系统认证仍需在设置了锁屏凭据的 Android 设备上验证。
+- 测试使用 Ktor MockEngine、可控时钟和临时目录，覆盖认证流程、响应上限、一次性写入、匿名请求隔离、渠道历史聚合、测速超时与推荐、模型筛选与多模态报价、会话失效、密钥编解码与隔离、轮换保护、渠道互斥、白名单和限额校验、缓存、外观设置、路由栈、北京时间分桶、协议映射、日志筛选与分页。个人服务还覆盖告警枚举与字段类型、改密与发码、TOTP、图片与工单状态、订单和拼团、家庭权限、返利与摇摇卡、配置组合及分屏计算。JVM 测试使用临时密钥，系统认证仍需在设置了锁屏凭据的 Android 设备上验证。
 - 发布脚本测试在临时目录内生成一次性 PKCS#12 密钥并校验签名产物，无需正式密钥，不改动 `dist/`。
 
 ## 技术栈
@@ -85,8 +115,8 @@ bash tools/release-apk.test.sh
 | minSdk / compileSdk / targetSdk / Build Tools | 34 / 37.2 / 37 / 37.0.0 |
 | Compose BOM / UI、Foundation / Material 3 / Material Icons Extended | 2026.12.00 / 1.13.1 / 1.5.0 / 1.7.8 |
 | Navigation 3 Runtime、UI / Lifecycle ViewModel、Runtime Compose | 1.2.2 / 2.11.1 |
-| Activity Compose / Core KTX / Browser / DataStore Preferences | 1.13.1 / 1.20.0 / 1.10.0 / 1.3.0 |
-| Ktor Core、OkHttp、Content Negotiation、Kotlinx JSON、Mock | 3.6.3 |
+| Activity Compose / Core KTX / Browser / DataStore Preferences / WindowManager | 1.13.1 / 1.20.0 / 1.10.0 / 1.3.0 / 1.5.1 |
+| Ktor Core、OkHttp、Mock | 3.6.3 |
 | kotlinx.serialization JSON / kotlinx.coroutines Android、Test | 1.13.0 / 1.11.0 |
 | Coil Compose / JUnit | 3.7.0 / 4.13.2 |
 
@@ -138,4 +168,4 @@ bash tools/release-apk.test.sh
 
 ## 接口与许可
 
-[接口记录](docs/krill-api.md)列出官网概览、公告、用量分析、日志、密钥、渠道状态和模型广场契约、联调范围及历史背景。项目使用 [MIT License](LICENSE)，第三方组件见[第三方声明](THIRD_PARTY_NOTICES.md)。修改协议时请同步更新 `app/src/main/assets/licenses/`，由[发布测试](tools/release-apk.test.sh)校验。
+[接口记录](docs/krill-api.md)列出官网概览、公告、用量分析、日志、密钥、渠道状态、模型广场、账号与服务中心的契约、联调范围及历史背景。项目使用 [MIT License](LICENSE)，第三方组件见[第三方声明](THIRD_PARTY_NOTICES.md)。修改协议时请同步更新 `app/src/main/assets/licenses/`，由[发布测试](tools/release-apk.test.sh)校验。

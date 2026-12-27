@@ -70,7 +70,6 @@
     <string name="status_title">渠道状态</string>
     <string name="pricing">模型广场</string>
     <string name="support">工单中心</string>
-    <string name="website">更多服务</string>
     <string name="appearance">外观</string>
     <string name="appearance_error">无法读写外观设置，请稍后重试</string>
     <string name="mode_system">跟随系统</string>

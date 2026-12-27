@@ -3,6 +3,7 @@ package com.hanserwei.krill_monitor.feature.keys
 import com.hanserwei.krill_monitor.core.model.multiplierLabel
 import com.hanserwei.krill_monitor.core.network.asObject
 import com.hanserwei.krill_monitor.core.network.decimal
+import com.hanserwei.krill_monitor.core.network.flag
 import com.hanserwei.krill_monitor.core.network.id
 import com.hanserwei.krill_monitor.core.network.text
 import java.math.BigDecimal

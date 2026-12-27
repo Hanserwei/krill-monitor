@@ -9,7 +9,7 @@ Krill Monitor 自身代码和 K 标识按 [MIT License](LICENSE) 授权。下列
 
 ## 应用依赖
 
-- [AndroidX](https://android.googlesource.com/platform/frameworks/support/) 包含 Jetpack Compose、Material 3、Navigation 3、Lifecycle、Activity、Browser 和 DataStore，采用 Apache License 2.0。
+- [AndroidX](https://android.googlesource.com/platform/frameworks/support/) 包含 Jetpack Compose、Material 3、Navigation 3、Lifecycle、Activity、Browser、WindowManager 和 DataStore，采用 Apache License 2.0。
 - [Material Design Icons](https://github.com/google/material-design-icons) 由 Google 提供，采用 Apache License 2.0。
 - [Kotlin](https://github.com/JetBrains/kotlin)、[kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines)、[kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) 和 [Ktor](https://github.com/ktorio/ktor) 采用 Apache License 2.0。
 - [OkHttp](https://github.com/square/okhttp)、[Okio](https://github.com/square/okio) 和 [Coil](https://github.com/coil-kt/coil) 采用 Apache License 2.0。

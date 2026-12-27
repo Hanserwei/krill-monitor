@@ -18,9 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -45,6 +43,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.Section
+import com.hanserwei.krill_monitor.core.ui.AdaptiveTabs
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
 import kotlinx.coroutines.delay
 
@@ -56,15 +55,7 @@ internal fun StatusScreen(repository: StatusRepository, initialPricing: Boolean,
     val scope = rememberCoroutineScope()
     val lines = remember(repository) { LineTestState() }
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(selectedTabIndex = selected) {
-            labels.forEachIndexed { index, label ->
-                Tab(
-                    selected = selected == index,
-                    onClick = { selected = index },
-                    text = { Text(stringResource(label)) },
-                )
-            }
-        }
+        AdaptiveTabs(labels.map { stringResource(it) }, selected) { selected = it }
         pages.SaveableStateProvider(selected) {
             when (selected) {
                 0 -> ChannelScreen(repository.client)

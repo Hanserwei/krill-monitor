@@ -109,7 +109,7 @@ private class JsonBody(val buffer: ByteArray) : OutgoingContent.ByteArrayContent
 
 private val policyInstalled = AttributeKey<Unit>("KrillPolicyInstalled")
 private val policyKey = AttributeKey<RequestPolicy>("KrillRequest")
-private class RequestPolicy(val url: String, val token: String?) {
+private class RequestPolicy(val url: String, val token: String?, val enterpriseId: Long?) {
     val sent = AtomicBoolean()
 }
 
@@ -117,11 +117,12 @@ private class RequestPolicy(val url: String, val token: String?) {
 internal suspend fun HttpClient.prepareKrillRequest(
     url: String,
     token: String? = null,
+    enterpriseId: Long? = null,
     configure: HttpRequestBuilder.() -> Unit = {},
 ): HttpStatement {
     ensureRequestPolicy()
     return prepareRequest(url) {
-        attributes.put(policyKey, RequestPolicy(url, token))
+        attributes.put(policyKey, RequestPolicy(url, token, enterpriseId))
         expectSuccess = false
         configure()
     }
@@ -136,8 +137,12 @@ private fun HttpClient.ensureRequestPolicy() = synchronized(attributes) {
             }
             request.headers.remove(HttpHeaders.Cookie)
             request.headers.remove(HttpHeaders.Authorization)
+            request.headers.remove("X-Enterprise-Id")
             if (policy.token != null) {
                 request.header(HttpHeaders.Authorization, "Bearer ${policy.token}")
+                if (policy.enterpriseId != null && policy.url.startsWith("$SITE/api/enterprise/members/")) {
+                    request.header("X-Enterprise-Id", policy.enterpriseId.toString())
+                }
             } else {
                 request.headers.remove("X-API-Key")
                 request.headers.remove("X-Device-Id")
@@ -155,6 +160,7 @@ internal suspend fun <T> HttpClient.requestJson(
     method: HttpMethod = HttpMethod.Get,
     body: JsonObject? = null,
     deviceId: String? = null,
+    enterpriseId: Long? = null,
     onUnauthorized: suspend () -> Unit = {},
     decode: (JsonElement) -> T,
 ): KrillResult<T> = withContext(Dispatchers.IO) {
@@ -163,7 +169,7 @@ internal suspend fun <T> HttpClient.requestJson(
         JsonBody(body?.toString().orEmpty().encodeToByteArray())
     } else null
     try {
-        prepareKrillRequest(SITE + path, token) {
+        prepareKrillRequest(SITE + path, token, enterpriseId) {
             this.method = method
             header(HttpHeaders.Accept, "application/json")
             if (deviceId != null) header("X-Device-Id", deviceId)

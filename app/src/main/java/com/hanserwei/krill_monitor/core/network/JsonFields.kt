@@ -12,11 +12,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 internal fun JsonElement.asObject() = requireNotNull(this as? JsonObject)
+
+internal fun JsonObject.flag(field: String) = (get(field) as? JsonPrimitive)?.booleanOrNull
 
 internal fun JsonObject.rows(name: String = "items") =
     requireNotNull(get(name) as? JsonArray).map { it.asObject() }
@@ -47,3 +50,7 @@ internal fun dayQuery(day: LocalDate) = buildJsonObject {
     put("start_time", "${day}T00:00:00")
     put("end_time", "${day}T23:59:59")
 }
+
+// Order and group codes are opaque single path segments from server responses.
+private val referencePattern = Regex("[A-Za-z0-9_-]{1,128}")
+internal fun safeReference(value: String) = referencePattern.matches(value)

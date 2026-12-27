@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -149,7 +150,7 @@ private fun SettingsFields(draft: KeyDraft, enabled: Boolean, change: (KeyDraft)
                 modifier = Modifier.fillMaxWidth().toggleable(selected, enabled = enabled, role = Role.Checkbox) {
                     conflict = draft.settings.conflict(draft.selected, channel)
                     change(draft.toggle(channel))
-                },
+                }.heightIn(min = 48.dp),
                 shape = MaterialTheme.shapes.medium,
                 color = if (selected) colors.secondaryContainer else colors.surfaceContainerHigh,
             ) {
@@ -228,7 +229,8 @@ private fun SettingsFields(draft: KeyDraft, enabled: Boolean, change: (KeyDraft)
 @Composable
 private fun SwitchRow(label: Int, hint: Int, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change)
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

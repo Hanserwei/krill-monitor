@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -53,7 +54,8 @@ internal fun PriceCard(model: PricedModel, filter: ModelFilter, copy: (String) -
                 }
             }
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = copyLabel) { copy(model.name) }.padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().clickable(onClickLabel = copyLabel) { copy(model.name) }
+                    .heightIn(min = 48.dp).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(

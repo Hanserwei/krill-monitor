@@ -3,6 +3,7 @@ package com.hanserwei.krill_monitor.feature.keys
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.network.asObject
 import com.hanserwei.krill_monitor.core.network.decimal
+import com.hanserwei.krill_monitor.core.network.flag
 import com.hanserwei.krill_monitor.core.network.id
 import com.hanserwei.krill_monitor.core.network.instant
 import com.hanserwei.krill_monitor.core.network.number
@@ -16,8 +17,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 internal enum class KeyWindow(val wire: String, val label: Int) {
     All("all", R.string.all), Month("30d", R.string.keys_month),
@@ -47,7 +46,6 @@ internal data class ApiKey(
     }
 }
 
-internal fun JsonObject.flag(field: String) = (get(field) as? JsonPrimitive)?.booleanOrNull
 
 // Never keep the API response or read "token" as part of list metadata.
 internal fun JsonObject.apiKey() = ApiKey(

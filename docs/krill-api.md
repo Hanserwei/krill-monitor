@@ -2,7 +2,7 @@
 
 本文依据 Superba 上游源码的固定版本 [`3ecc0db00f0b536ee070d6cb1c56e01566b3115a`](https://github.com/krill-lab/superba/tree/3ecc0db00f0b536ee070d6cb1c56e01566b3115a) 整理，是客户端使用方式的记录，不是服务端协议保证。末尾记录了实际只读联调结果；权限与统计归属仍需以服务端契约为准。
 
-> 新版概览、公告、统计、密钥和状态使用下文的官网接口。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
+> 五个标签使用下文的官网接口。「我的」各子页见[服务中心契约](#我的与服务中心2026-12-27-复核)。后文保留历史接口研究、旧版客户端行为与联调结果。实际可用功能见 [README](../README.md)。账号接口需要账号会话，不能用 API Key 代替。
 
 ## 个人中心与系统公告（2026-12-27 复核）
 
@@ -189,7 +189,7 @@ Superba 将已有的 Krill Key 当作 PAT 或 API Key 使用，并未实现 Kril
 - `method` 编号 1 至 7 依次为 Anthropic、Completion、Responses、远程压缩、OpenAI 生图、OpenAI 图生图、视频生成。9 至 15 依次为联网搜索、语音合成、语音转写、实时通话、上下文管理、后台压缩、音效生成。未知协议保留编号。传输方式 `transport=2` 标为 WS，`reasoning_effort=6` 对应 Max。
 - 输入、输出、缓存读、缓存写和思考分别取 `input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens` 和 `reasoning_tokens`。整体 TPS 取 `overall_tps`。单条优先取 `tps`，缺失时按官网规则用输出量与首字后的耗时计算，退回总耗时时以 ≈ 标记。
 - 记录读取 `request_time`、`model`、`channel_name`、`host`、`first_token_time_ms`、`total_time_ms` 等。费用来自 `cost_usd`、`plan_cost_usd` 和 `credit_cost_usd`，说明来自 `charge_source_summary`。单次费用最多显示六位小数，小于显示精度的正数标为 `<$0.000001`。
-- 账号响应上限 2 MiB。日志页仅在当前账号内存保留一页，不存储原始响应、请求内容或令牌。切换筛选清空旧页，离开日志取消请求，退出和更换账号销毁旧状态。
+- 日志响应上限 2 MiB。日志页仅在当前账号内存保留一页，不存储原始响应、请求内容或令牌。切换筛选清空旧页，离开日志取消请求，退出和更换账号销毁旧状态。
 
 历史登录联调记录。`POST /api/auth/login` 返回 HTTP 429、`data.type=rate_limit_error`，固定消息为 `account temporarily locked due to too many failed attempts`；没有 `Retry-After` 或解锁时间。此响应尚未验证密码对错或取得会话，未继续重复登录、发送验证码、重置密码或修改账号安全设置。文档不记录账号和密码。
 
@@ -296,4 +296,60 @@ Android 14+ 本机保险库按已验证的用户 ID 和 Key ID 隔离。AES-256-
 
 ### 匿名线路测速
 
-三条线路并发 `GET <BASE_URL>/v1/models`，本次匿名实测均为 HTTP 401。只计请求至响应头的单调时钟耗时，每条线路独立超时 6 秒。200 与预期的 401 可参与推荐，其他 HTTP 状态仍展示，超时和网络错误独立处理。不发起模型推理，401 不影响登录会话。本机 HTTP 往返耗时 ≠ 模型推理首字延迟。复制 HTTPS origin，不含探测路径。仅将本轮最快可达线路的键写入本机 site DataStore 的 `fastest_relay_key`，全部失败保留上次成功选择。Batch 7 可以读取 `SitePreferences.fastestLine`，只返回内置线路或空值。
+三条线路并发 `GET <BASE_URL>/v1/models`，本次匿名实测均为 HTTP 401。只计请求至响应头的单调时钟耗时，每条线路独立超时 6 秒。200 与预期的 401 可参与推荐，其他 HTTP 状态仍展示，超时和网络错误独立处理。不发起模型推理，401 不影响登录会话。本机 HTTP 往返耗时 ≠ 模型推理首字延迟。复制 HTTPS origin，不含探测路径。仅将本轮最快可达线路的键写入本机 site DataStore 的 `fastest_relay_key`，全部失败保留上次成功选择。「我的」配置助手读取 `SitePreferences.fastestLine`，只接受内置线路或空值。
+
+## 我的与服务中心（2026-12-27 复核）
+
+依据官网[路由入口](https://www.krill-code.com/assets/index-Bb-zgERn.js)、[请求包装](https://www.krill-code.com/assets/api-32Yh6QFR.js)和下列各页面实际调用方。复核只读公开发布物与匿名设置，未用真实账号发码、修改资料或交易。以下是官网客户端使用的契约，业务权限、写入成功回包和地区限制仍需授权联调。相对路径均在 `https://www.krill-code.com`，除 public 外用个人会话 Bearer。只列应用实际需要的字段，响应统一解 `success/code/data`。应用不会把会话、Key、邮件地址或验证码附到 Custom Tabs 链接。
+
+### [账号设置](https://www.krill-code.com/assets/AccountPage-CjNISQ6W.js)
+
+| 操作 | 官网契约 |
+| --- | --- |
+| 个人资料、安全 | `GET /api/auth/me` 的 `id, name, email, linux_do_email, totp_enabled`。Linux.do 绑定看非空 linux_do_email，[中继邮箱](https://www.krill-code.com/assets/email-B6WlirR4.js)后缀为 @privaterelay.linux.do，需先换绑才能改密。 |
+| 换绑邮箱 | `POST /api/auth/change-email/send-code` 传 `{"email":"new@example.org"}`。确认用 `POST /api/auth/change-email` 传 email 和字符串 verification_code，成功重读 me。与登录绑定流程 email-binding 不同。 |
+| 改密 | `POST /api/auth/change-password/send-code` 传 `{}`。确认用 `POST /api/auth/change-password`，new_password 至少 6 字符，另带 verification_code 或 old_password 二选一。 |
+| 开启两步验证 | `POST /api/auth/totp/setup` 空正文，data.secret 可手动录入验证器，官网还用 otpauth_uri 生成二维码。输入 6 位数字后 `POST /api/auth/totp/enable` 传 `{"totp_code":"012345"}` 并重读 me。关闭交给官网安全页。 |
+| 余额告警 | `GET /api/balance-alert` 读取 method、amount、url 和可选 webhook_fail_count、webhook_paused、webhook_last_error。`PUT /api/balance-alert` 传 `{"method":1,"amount":"10.5","url":null}`，返回更新后的设置。method 是整数，0 关闭、1 邮件、2 飞书 / Lark、3 企业微信 / WeCom、4 钉钉 / DingTalk。amount 是非负十进制美元字符串，邮件 url 为空传 null 使用登录邮箱，Webhook 必须 HTTPS。切换渠道清空地址，关闭固定发送 amount="0"、url=null。 |
+
+[匿名设置](https://www.krill-code.com/api/public/auth-settings) 实测 email_verification_required 和 turnstile_enforced 均为 true。两个发码操作经官网 Turnstile，配置站点密钥、强制验证或配置未知时到 `/app/account` 或 `?tab=security` 获取验证码。应用不生成验证令牌。验证码按 6 位数字字符串提交，保留前导零。余额告警可直达 `?tab=alerts`。
+
+### [工单中心](https://www.krill-code.com/assets/TicketsPage-vRd03C3x.js)
+
+- `GET /api/ticket-portal/status` 读取 closed、notice、group_url、group_hint。官网在北京时间 00–08 点限制提交，入口关闭时特殊退款工单由官网处理。
+- `GET /api/tickets?page=1&page_size=100`，可选 status、search。items 每项含 id、subject、last_message_at、latest_message_preview、status、unread_user_count。状态为 open、processing、answered、closed。
+- `GET /api/tickets/{id}` 返回 ticket 和按时间排列的 messages。消息字段为 id、sender_type（user 为本人）、created_at、body_text、image_data、image_name、recalled_at。官网另有 `GET /api/tickets/{id}/messages/delta?after_id={消息ID}`。
+- 新建 `POST /api/tickets` 传 `{"subject":"标题","body_text":"说明","image_data":null,"image_name":null}`，回复 `POST /api/tickets/{id}/messages` 去掉 subject。二者返回线程。文本和单张图片至少一项。官网用 FileReader 生成内联 `data:image/...;base64,...`，页面未调用独立上传接口或 multipart。Android 使用系统照片选择器，不申请存储权限，不向外部图片地址发送请求。单张附件限制 2 MiB，包含附件的工单响应最多 8 MiB，均为本机限制。
+
+### [订单](https://www.krill-code.com/assets/OrdersPage-Diw0vKjE.js)、[拼团大厅](https://www.krill-code.com/assets/GroupBuyHallPage-CtMYrsXD.js)与开票
+
+列表均用 GET，page 从 1 起，page_size 为每页条数，data 返回 items、total。订单和发票[按人民币显示](https://www.krill-code.com/assets/format-D0smw-bc.js)，额度按美元显示。
+
+| 路径 | 关键字段与口径 |
+| --- | --- |
+| `/api/shop/orders?page=1&page_size=20` | 顶层 total_pay_amount 为累计实付，不能用本页求和替代。项目含 order_no、item_name、status、created_at、original_amount、discount_amount、pay_amount、payment_method、payment_mode、paid_at、fulfilled_at、invoiceable。官网直接展开列表行。 |
+| `/api/shop/orders/{order_no}` | 单个订单对象。官网继续支付时另查详情和支付状态，Android 不打开响应中的 pay_url。支付方式有 balance、alipay、wxpay、cloudpay、bank，payment_mode=balance 优先。 |
+| `/api/shop/invoices?page=1&page_size=20` | id、title、invoice_no、order_nos、total_invoice_amount、created_at、sent_at、cancelled_at、state（pending / issued / sent / cancelled）。可开票订单跳转 `/app/invoice?order_nos=...`，批量选择从 `/app/orders?tab=orders` 进入。 |
+| `/api/shop/group-buys?scope=all&page=1&page_size=20` | role（leader / member）、participated_at、created_at、plan_name、status（open / settled / expired / cancelled）、join_code、member_count、target_member_count、current_effective_quota_usd、next_effective_quota_usd、expires_at。 |
+| `/api/shop/group-buys/hall?page=1&page_size=20` | 同一组进度和额度字段，另有 base_quota_usd。参团直达 `/app/group-buys/join/{join_code}`。 |
+| `/api/shop/group-buys/{join_code}` | [拼团结果](https://www.krill-code.com/assets/GroupResultPage-DOekTktw.js)中 participants 按 user_id 匹配本人，实际解锁取 actual_effective_quota_usd，不将预计值作为个人结算。 |
+
+### [家庭](https://www.krill-code.com/assets/FamilyPage-JqnH_G1l.js)、[推广返利](https://www.krill-code.com/assets/RebatePage-BbXEb50Y.js)与[摇摇卡](https://www.krill-code.com/assets/LuckyWheelPage-CqvX9JJy.js)
+
+- `GET /api/user/family` 无组时 data 为 null。组含 id、name、my_role、max_people、members、pending_invitations。人数包含待接受邀请。创建 `POST /api/user/family` 传 name。成员含 user_id、email、role、day_spend_usd、week_spend_usd、month_spend_usd。owner 用 `PUT /api/enterprise/members/{user_id}`，只在这次请求带 `X-Enterprise-Id: 家庭组id`，同时传 daily_limit_usd、weekly_limit_usd、monthly_limit_usd，均为 JSON 数字或 null（不限）。官网邀请使用 `POST /api/enterprise/invitations/batch`，含 invites、role 与 Turnstile 流程，交给 /app/family。
+- `GET /api/invite/stats` 读取 invite_code、has_inviter、invited_count、total_rebate_usd，推广链接为 `/register?invite={编码后的邀请码}`。未绑定时 `POST /api/invite/bind` 传 `{"invite_code":"..."}`。`GET /api/rebate/balance` 四项为 available_usd、pending_usd、frozen_usd、withdrawn_usd。
+- `GET /api/rebate/records?page=1&page_size=10` 读取 items、total，含 amount_usd、tx_type、source_user_email、status、mature_at。`GET /api/withdrawals?page=1&page_size=10` 含 amount_usd、fee_usd、payout_usd、status、created_at。实名提现只从 /app/rebate 发起。
+- `GET /api/wheel/summary` 读取 enabled、ticket_count、base_quota_per_spin、tickets（source、expires_at）、progress（bucket 为 plan 或 balance、threshold_usd、accumulated_usd、awarded_tickets）。本轮进度为累积值除以正阈值的余数。`GET /api/wheel/records?page=1&page_size=10` 返回 items、total，含 created_at、prize_key、base_quota_usd、prize_quota_usd、status。抽奖和 pending_reset_choice 领奖交给 /app/wheel。
+
+### [配置助手](https://www.krill-code.com/assets/TutorialPage-DDJjVwWY.js)与外链
+
+登录后以 `GET /api/my/channels` 的 id、name 和 `GET /api/my/model-routes` 的 provider_id、model_name 关联渠道。[教程规则](https://www.krill-code.com/assets/tutorialRoutes-DMYCElSm.js)中 OpenAI 的 Anthropic / OpenAI 兼容地址分别追加 /codex、/codex/v1，国产模型追加 /coding、/coding/v1，其他文本渠道使用根路径、/v1。国产模型仅用全球线路或优化 CDN。配置只用占位 Key，测速推荐取本机 fastest_relay_key。访客目录来自公开价格行的文本模型，按上文公共渠道分组展示。已登录目录只使用实际关联的渠道和模型，排除 codex-auto-review 与媒体模型。
+
+| 客户端 | 地址规则 |
+| --- | --- |
+| Claude Code、Codex、dsh、Grok Build | Claude Code 使用 Anthropic 基址，后三者使用对应渠道的 /v1 基址。 |
+| OpenCode、OpenClaw、Hermes、Cherry Studio | OpenCode 的 Anthropic 供应商也需追加 /v1。其余按渠道的 Anthropic 或 OpenAI 协议选择基址。 |
+| Cursor、TRAE SOLO、ZCode、WorkBuddy | Cursor 使用 OpenAI 基址，TRAE SOLO 与 ZCode 的 Max 高可用和 Kiro 使用 Anthropic 基址，WorkBuddy 附加 /chat/completions。 |
+| Read Frog、Kiss Translator、沉浸式翻译 | 仅展示国产模型与 Gemini 教程。Read Frog 使用 OpenAI 基址，后两者使用完整 /v1/messages 路径。 |
+
+[商店](https://www.krill-code.com/assets/ShopPage-Bv50WrSB.js)与[商品映射](https://www.krill-code.com/assets/GoodsRenewalPaidNotice-8TjUM5o1.js)确认家宽 IP 为 /app/shop?tab=residential-ip，视觉创作为 /app/draw。官网通知中心的社群入口为 Telegram @krill_ai_service_bot，用户自行联系。支付、开票、实名提现和未确认的写操作都留在浏览器。

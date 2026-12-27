@@ -3,6 +3,7 @@ package com.hanserwei.krill_monitor.navigation
 import androidx.navigation3.runtime.NavKey
 import com.hanserwei.krill_monitor.feature.analytics.LogQuery
 import com.hanserwei.krill_monitor.feature.profile.License
+import com.hanserwei.krill_monitor.feature.profile.Service
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -11,6 +12,7 @@ internal enum class Tab { Overview, Analytics, Keys, Status, Profile }
 @Serializable
 internal sealed interface Route : NavKey {
     @Serializable data class Home(val tab: Tab) : Route
+    @Serializable data class Profile(val service: Service) : Route
     @Serializable data object KeyDetail : Route
     @Serializable data object Login : Route
     @Serializable data object Announcements : Route

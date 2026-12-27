@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -160,7 +161,7 @@ private fun ResetForm(card: ResetCard, repository: OverviewRepository, busy: Boo
                     preview = null
                     target = sub.id
                 }
-            },
+            }.heightIn(min = 48.dp),
             shape = MaterialTheme.shapes.medium,
             color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {

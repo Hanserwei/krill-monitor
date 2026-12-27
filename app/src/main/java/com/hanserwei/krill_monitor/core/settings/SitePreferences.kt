@@ -22,7 +22,7 @@ internal class SitePreferences(private val store: DataStore<Preferences>) {
 
     private val fastest = stringPreferencesKey("fastest_relay_key")
 
-    // Batch 7 can read this directly. Only known built-in routes may become a BASE_URL.
+    // Only known built-in routes may become a BASE_URL.
     val fastestLine = store.data.map { values ->
         RelayLine.entries.find { it.routeKey == values[fastest] }
     }.catch {

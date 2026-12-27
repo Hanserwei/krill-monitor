@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
+private const val TICKET_LIMIT = 8 * 1024 * 1024
+
 internal fun validToken(token: String) =
     token.length in 1..MAX_TOKEN_SIZE && token.all { it.code in 33..126 }
 
@@ -60,7 +62,7 @@ internal class AccountClient(
     }
 
     suspend fun <T> get(path: String, deviceId: String? = null, decode: (JsonElement) -> T) =
-        authenticated(path, HttpMethod.Get, null, deviceId, decode)
+        authenticated(path, HttpMethod.Get, null, deviceId, decode = decode)
 
     /** Creation and rotation always send a body, including a zero-length body for rotation. */
     suspend fun <T> postOnce(
@@ -68,10 +70,13 @@ internal class AccountClient(
         body: JsonObject? = null,
         deviceId: String? = null,
         decode: (JsonElement) -> T,
-    ) = authenticated(path, HttpMethod.Post, body, deviceId, decode)
+    ) = authenticated(path, HttpMethod.Post, body, deviceId, decode = decode)
 
     suspend fun put(path: String, body: JsonObject) =
         authenticated(path, HttpMethod.Put, body, null) { Unit }
+
+    suspend fun updateFamilyLimits(familyId: Long, userId: Long, body: JsonObject) =
+        authenticated("/api/enterprise/members/$userId", HttpMethod.Put, body, null, familyId) { Unit }
 
     suspend fun delete(path: String) =
         authenticated(path, HttpMethod.Delete, null, null) { Unit }
@@ -81,6 +86,7 @@ internal class AccountClient(
         method: HttpMethod,
         body: JsonObject?,
         deviceId: String?,
+        enterpriseId: Long? = null,
         decode: (JsonElement) -> T,
     ): KrillResult<T> {
         val session = sessions.current
@@ -88,7 +94,9 @@ internal class AccountClient(
         val token = session.token ?: return KrillResult.Failure(KrillError.Unauthorized)
         val result = http.requestJson(
             path, token = token, method = method, body = body, deviceId = deviceId,
-            onUnauthorized = { sessions.clear(session) }, decode = decode,
+            // Ticket threads include inline base64 images.
+            limit = if (path.startsWith("/api/tickets/") || path == "/api/tickets") TICKET_LIMIT else ACCOUNT_LIMIT,
+            enterpriseId = enterpriseId, onUnauthorized = { sessions.clear(session) }, decode = decode,
         )
         return if (sessions.current === session) result else KrillResult.Failure(KrillError.Unauthorized)
     }

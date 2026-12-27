@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.PersistableBundle
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.material3.SnackbarDuration
@@ -16,15 +17,47 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import com.hanserwei.krill_monitor.R
+import com.hanserwei.krill_monitor.core.network.SITE
+import com.hanserwei.krill_monitor.core.network.safeReference
 import kotlinx.coroutines.launch
 
-enum class WebPage(val url: String) {
-    SignIn("https://www.krill-code.com/login"),
-    Dashboard("https://www.krill-code.com/app"),
-    Recharge("https://www.krill-code.com/app/shop?tab=balance"),
-    Announcements("https://www.krill-code.com/app/announcements"),
-    Support("https://www.krill-code.com/app/tickets"),
-    Project("https://github.com/Hanserwei/krill-monitor"),
+class WebPage private constructor(val url: String) {
+    companion object {
+        val SignIn = WebPage("$SITE/login")
+        val Dashboard = WebPage("$SITE/app")
+        val Shop = WebPage("$SITE/app/shop")
+        val Recharge = WebPage("$SITE/app/shop?tab=balance")
+        val Announcements = WebPage("$SITE/app/announcements")
+        val Support = WebPage("$SITE/app/tickets")
+        val Account = WebPage("$SITE/app/account")
+        val Security = WebPage("$SITE/app/account?tab=security")
+        val Alerts = WebPage("$SITE/app/account?tab=alerts")
+        val Orders = WebPage("$SITE/app/orders?tab=orders")
+        val Groups = WebPage("$SITE/app/orders?tab=groups")
+        val Hall = WebPage("$SITE/app/group-buys")
+        val Tutorial = WebPage("$SITE/app/tutorial")
+        val Family = WebPage("$SITE/app/family")
+        val Rebate = WebPage("$SITE/app/rebate")
+        val Wheel = WebPage("$SITE/app/wheel")
+        val Residential = WebPage("$SITE/app/shop?tab=residential-ip")
+        val Draw = WebPage("$SITE/app/draw")
+        val Community = WebPage("https://t.me/krill_ai_service_bot")
+        val Project = WebPage("https://github.com/Hanserwei/krill-monitor")
+
+        fun join(code: String) = if (safeReference(code)) WebPage("$SITE/app/group-buys/join/$code") else Hall
+        fun invoice(no: String) = if (safeReference(no)) WebPage("$SITE/app/invoice?order_nos=$no") else Orders
+    }
+}
+
+@Composable
+internal fun rememberShareText(): (String) -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        { text ->
+            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            context.startActivity(Intent.createChooser(share, null))
+        }
+    }
 }
 
 @Composable

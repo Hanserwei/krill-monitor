@@ -11,6 +11,7 @@ import com.hanserwei.krill_monitor.feature.analytics.AnalyticsRepository
 import com.hanserwei.krill_monitor.feature.analytics.Charges
 import com.hanserwei.krill_monitor.feature.analytics.UsageStats
 import com.hanserwei.krill_monitor.feature.keys.KeysRepository
+import com.hanserwei.krill_monitor.feature.profile.ProfileRepository
 import io.ktor.client.HttpClient
 import java.time.Instant
 import java.time.LocalDate
@@ -27,6 +28,8 @@ import kotlinx.coroutines.sync.withLock
 internal data class OverviewState(
     val day: LocalDate,
     val refreshing: Boolean = false,
+    val email: String? = null,
+    val name: String? = null,
     val identityError: KrillError? = null,
     val stats: Section<UsageStats> = Section(),
     val split: Section<Charges> = Section(),
@@ -56,6 +59,7 @@ internal class OverviewRepository(
     private val routes = cache<Map<String, String>>()
     private val cards = cache<List<ResetCard>>()
     private val gifts = cache<Gifts>()
+    val profile = ProfileRepository(account, anonymous, clock, now)
     val keys = KeysRepository(account, clock)
     val analytics = AnalyticsRepository(account, identity, clock, now, keys)
     private val lock = Mutex()
@@ -72,7 +76,9 @@ internal class OverviewRepository(
 
     suspend fun refresh(force: Boolean = false) = lock.withLock { load(force) }
 
-    private suspend fun load(force: Boolean) {
+    suspend fun refreshHeader(force: Boolean) = lock.withLock { load(force, headerOnly = true) }
+
+    private suspend fun load(force: Boolean, headerOnly: Boolean = false) {
         if (!account.isCurrent) return clear()
         val day = KrillTime.day(now())
         // Drop yesterday's values before making any calls, including a possibly rate-limited /me.
@@ -80,7 +86,11 @@ internal class OverviewRepository(
             if (it.day == day) it.copy(refreshing = true) else OverviewState(day, refreshing = true)
         }
         try {
-            val check = identity.get(force, day) { account.checkIdentity() }
+            val check = if (headerOnly) {
+                profile.info().also { result ->
+                    if (result is KrillResult.Success) mutable.update { it.copy(email = result.value.email, name = result.value.name) }
+                }
+            } else identity.get(force, day) { account.checkIdentity() }
             if (check is KrillResult.Failure) {
                 mutable.update { it.copy(identityError = check.error) }
                 return
@@ -88,6 +98,15 @@ internal class OverviewRepository(
             mutable.update { it.copy(identityError = null) }
             val query = dayQuery(day)
             coroutineScope {
+                launch {
+                    val result = wallet.get(force, day) { account.get("/api/credits", decode = ::wallet) }
+                    mutable.update { it.copy(wallet = it.wallet.merge(result)) }
+                }
+                launch {
+                    val result = plans.get(force, day) { account.get("/api/subscription", decode = ::subscriptions) }
+                    mutable.update { it.copy(plans = it.plans.merge(result)) }
+                }
+                if (headerOnly) return@coroutineScope
                 launch {
                     val result = stats.get(force, day) { analytics.stats(query) }
                     mutable.update { it.copy(stats = it.stats.merge(result)) }
@@ -97,14 +116,6 @@ internal class OverviewRepository(
                         analytics.chargeSummary(query)
                     }
                     mutable.update { it.copy(split = it.split.merge(result)) }
-                }
-                launch {
-                    val result = wallet.get(force, day) { account.get("/api/credits", decode = ::wallet) }
-                    mutable.update { it.copy(wallet = it.wallet.merge(result)) }
-                }
-                launch {
-                    val result = plans.get(force, day) { account.get("/api/subscription", decode = ::subscriptions) }
-                    mutable.update { it.copy(plans = it.plans.merge(result)) }
                 }
                 launch {
                     val result = routes.get(force, day) { account.get("/api/endpoint-settings/me", decode = ::routeNames) }
