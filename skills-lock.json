@@ -1,0 +1,85 @@
+{
+  "skills": {
+    "adaptive": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "790cc05f952bccb739679b81ed6107c4f479b5ca51715b291f73be126c71ca1d",
+      "installMode": "copy",
+      "skillPath": "jetpack-compose/adaptive/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "android-cli": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "6bc31ebe38a48a8c37ab88cf920af244f9a36e1a7da71de99dd3f3d6c58cec92",
+      "installMode": "copy",
+      "skillPath": "devtools/android-cli/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "android-profiler": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "396734884ee13377a72f920cb9b199b733b922d076c2cbc646787890b6cac348",
+      "installMode": "copy",
+      "skillPath": "profilers/android-profiler/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "anr-audit-and-fix": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "ab13efcb3b7816b3a0bcbe54245383c85973c87173cb60f3087ee31f2619a54e",
+      "installMode": "copy",
+      "skillPath": "performance/anr-audit-and-fix/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "edge-to-edge": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "954c391ab845f97ce160c04c3944d6c6da3c7ad0385970353b314ee2a3aabea2",
+      "installMode": "copy",
+      "skillPath": "system/edge-to-edge/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "jetpack-compose-performance": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "22e1854b3bd77e3619c1ccc72137bc13b338b474839e8e81409707933411b61a",
+      "installMode": "copy",
+      "skillPath": "jetpack-compose/jetpack-compose-performance/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "navigation-3": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "cb809fe88c77eb2a6cf6411273f1bcd057254398268eda4db578b550141f00ad",
+      "installMode": "copy",
+      "skillPath": "navigation/navigation-3/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "navigation-event": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "df6e3af69f22dfd629a8e6a24069a4c01890da92d01c64602057af9b5452422b",
+      "installMode": "copy",
+      "skillPath": "navigation/navigation-event/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "r8-analyzer": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "de7466e48ff5bfa5fc430652a0fc8c60f3d84f651d7f48d0ad2eed9bdfc6f62f",
+      "installMode": "copy",
+      "skillPath": "performance/r8-analyzer/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "testing-setup": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "9d3264a9eceb12ff730f2a70948f05224de7b831c13eebff8f17452d69ab9311",
+      "installMode": "copy",
+      "skillPath": "testing/testing-setup/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
