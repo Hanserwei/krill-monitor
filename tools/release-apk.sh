@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-tag="${1:?Usage: tools/release-apk.sh v0.3.0}"
+tag="${1:?Usage: tools/release-apk.sh v0.4.0}"
 version=$(sed -n 's/^[[:space:]]*versionName = "\([0-9][0-9.]*\)"$/\1/p' app/build.gradle.kts)
 if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$tag" != "v$version" ]]; then
   echo "Release tag must match app/build.gradle.kts versionName: v$version" >&2
