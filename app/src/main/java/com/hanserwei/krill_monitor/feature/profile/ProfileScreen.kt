@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,10 +46,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -59,13 +54,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -78,10 +72,15 @@ import com.hanserwei.krill_monitor.core.designsystem.ThemeMode
 import com.hanserwei.krill_monitor.core.model.KrillTime
 import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.security.SessionState
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.LocalPageInsets
 import com.hanserwei.krill_monitor.core.ui.OnBeijingDay
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.PageColumn
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.ResponsiveChoices
 import com.hanserwei.krill_monitor.core.ui.WebPage
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 import com.hanserwei.krill_monitor.feature.overview.OverviewRepository
 import com.hanserwei.krill_monitor.feature.overview.OverviewState
 import java.time.Instant
@@ -122,15 +121,17 @@ internal fun ProfileScreen(
     val user = session as? SessionState.SignedIn
     val state = overview?.state?.collectAsStateWithLifecycle()?.value
     val scope = rememberCoroutineScope()
-    var confirm by remember { mutableStateOf(false) }
-    var refreshOnReturn by remember { mutableStateOf(false) }
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    var refreshOnReturn by rememberSaveable { mutableStateOf(false) }
     if (overview != null) OnBeijingDay {
         overview.refreshHeader(refreshOnReturn)
         refreshOnReturn = false
     }
+    val refresh: () -> Unit = { if (state?.refreshing == false) scope.launch { overview.refreshHeader(true) } }
+    BindAction(PageAction.Refresh, overview != null, refresh)
     PullToRefreshBox(
         isRefreshing = state?.refreshing == true, modifier = Modifier.fillMaxSize(),
-        onRefresh = { if (state?.refreshing == false) scope.launch { overview.refreshHeader(true) } },
+        onRefresh = refresh,
     ) {
         @Composable fun link(page: Service, icon: ImageVector) =
             Link(stringResource(page.title), icon) { onService(page) }
@@ -177,6 +178,7 @@ internal fun ProfileScreen(
                 val spacing = Arrangement.spacedBy(24.dp)
                 Row(
                     Modifier.widthIn(max = 1120.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(LocalPageInsets.current)
                         .padding(horizontal = 24.dp, vertical = 16.dp),
                     horizontalArrangement = spacing,
                 ) {
@@ -190,6 +192,7 @@ internal fun ProfileScreen(
         }
     }
     if (confirm && user != null) AlertDialog(
+        modifier = Modifier.dismissOnEscape { confirm = false },
         onDismissRequest = { confirm = false },
         title = { Text(stringResource(R.string.logout_question)) },
         text = { Text(stringResource(R.string.logout_effect)) },
@@ -310,29 +313,7 @@ internal fun CommunityScreen(open: (WebPage) -> Unit) {
 @Composable
 private fun ThemeModePicker(current: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val modes = ThemeMode.entries
-        if (maxWidth < 320.dp * LocalDensity.current.fontScale) {
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                modes.forEachIndexed { index, mode ->
-                    ListItem(
-                        selected = mode == current,
-                        onClick = { onSelect(mode) },
-                        shapes = ListItemDefaults.segmentedShapes(index, modes.size),
-                        leadingContent = { RadioButton(selected = mode == current, onClick = null) },
-                    ) { Text(stringResource(mode.label)) }
-                }
-            }
-        } else {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                modes.forEachIndexed { index, mode ->
-                    SegmentedButton(
-                        selected = mode == current,
-                        onClick = { onSelect(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                    ) { Text(stringResource(mode.label)) }
-                }
-            }
-        }
+        ResponsiveChoices(ThemeMode.entries, current, { stringResource(it.label) }, available = maxWidth, select = onSelect)
     }
 }
 

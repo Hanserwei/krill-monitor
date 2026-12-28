@@ -25,12 +25,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.KrillSection
 import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
@@ -41,15 +44,25 @@ import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.model.count
 import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.model.percent
+import com.hanserwei.krill_monitor.core.ui.BindAction
 import com.hanserwei.krill_monitor.core.ui.OnBeijingDay
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.PageColumn
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
 import com.hanserwei.krill_monitor.core.ui.WebPage
 import com.hanserwei.krill_monitor.feature.announcements.AnnouncementRepository
+import com.hanserwei.krill_monitor.core.ui.PrivateContent
 import java.math.BigDecimal
 import java.time.LocalDate
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+
+private class AssetEditor : ViewModel() {
+    var draft by mutableStateOf<AssetDraft?>(null)
+    fun show(sheet: AssetSheet) { draft = AssetDraft(sheet) }
+    fun dismiss() { draft = null }
+    override fun onCleared() = dismiss()
+}
 
 @Composable
 internal fun OverviewScreen(
@@ -65,7 +78,7 @@ internal fun OverviewScreen(
 ) {
     val scope = rememberCoroutineScope()
     var pulling by remember { mutableStateOf(false) }
-    var returningFromSite by remember { mutableStateOf(false) }
+    var returningFromSite by rememberSaveable { mutableStateOf(false) }
     val noticeError = stringResource(R.string.check_notices_error)
     suspend fun load(force: Boolean) = coroutineScope {
         val sync = returningFromSite
@@ -79,24 +92,25 @@ internal fun OverviewScreen(
         Unit
     }
     OnBeijingDay { load(false) }
-    PullToRefreshBox(
-        isRefreshing = pulling,
-        onRefresh = {
-            if (!pulling && repository?.state?.value?.refreshing != true) {
-                pulling = true
-                scope.launch {
-                    try { load(true) } finally { pulling = false }
-                }
+    val refresh: () -> Unit = {
+        if (!pulling && repository?.state?.value?.refreshing != true) {
+            pulling = true
+            scope.launch {
+                try { load(true) } finally { pulling = false }
             }
-        },
+        }
+    }
+    BindAction(PageAction.Refresh, perform = refresh)
+    PullToRefreshBox(
+        isRefreshing = pulling, onRefresh = refresh,
         modifier = Modifier.fillMaxSize(),
     ) {
         if (repository == null) {
             GuestOverview(onLogin, { onAnalytics(null) }, onKeys, onStatus, onPricing)
         } else {
             val state by repository.state.collectAsStateWithLifecycle()
-            var sheet by remember { mutableStateOf<AssetSheet?>(null) }
-            PageColumn {
+            val editor = viewModel { AssetEditor() }
+            PageColumn(maxWidth = 920.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ReadIssue(stringResource(R.string.identity), state.identityError, state.stats.data != null)
                     Metrics(state, { onAnalytics(state.day) }) {
@@ -114,20 +128,22 @@ internal fun OverviewScreen(
                         if (state.plans.data?.isEmpty() == true) Text(stringResource(R.string.no_subscription))
                         if (state.plans.data == null) Text(if (state.refreshing) stringResource(R.string.loading_plans) else "—")
                         state.plans.data?.forEach { plan ->
-                            SubscriptionCard(plan, state) { sheet = AssetSheet.Gift(it) }
+                            SubscriptionCard(plan, state) { editor.show(AssetSheet.Gift(it)) }
                         }
                     }
                 }
-                AssetTools(state) { sheet = it }
+                AssetTools(state, editor::show)
             }
-            sheet?.let {
-                AssetForms(it, state, repository, notify = { message ->
-                    scope.launch { snackbar.showSnackbar(message) }
-                }, dismiss = { sheet = null }, website = {
-                    sheet = null
-                    returningFromSite = true
-                    openWebPage(WebPage.Dashboard)
-                })
+            editor.draft?.let { draft ->
+                PrivateContent {
+                    AssetForms(draft, state, repository, notify = { message ->
+                        scope.launch { snackbar.showSnackbar(message) }
+                    }, dismiss = editor::dismiss, website = {
+                        editor.dismiss()
+                        returningFromSite = true
+                        openWebPage(WebPage.Dashboard)
+                    })
+                }
             }
         }
     }

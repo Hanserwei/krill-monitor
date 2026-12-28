@@ -34,7 +34,7 @@ internal class TestServices(
 ) : AutoCloseable {
     val dir: File = Files.createTempDirectory("krill-test").toFile()
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-    val persistence = EncryptedSessionFile(dir, key = { key })
+    val persistence = EncryptedSessionFile({ dir }, key = { key })
     val sessions = SessionStore(persistence)
     val clock = TestTimeSource()
     val engine = MockEngine(handler)

@@ -27,6 +27,15 @@ class FormattingTest {
     }
 
     @Test
+    fun formattersKeepPrecisionIndependentAcrossThreads() {
+        java.util.stream.IntStream.range(0, 250).parallel().forEach {
+            assertEquals("$1.000000", formatUsd(BigDecimal.ONE, AmountPrecision.Request))
+            assertEquals("10,000", count(10000))
+            assertEquals("$1.00", formatUsd(BigDecimal.ONE))
+        }
+    }
+
+    @Test
     fun tinyPositiveUsageIsDistinguishableFromZeroAndMissingData() {
         assertEquals("<$0.000001", formatUsd(BigDecimal("1e-8"), AmountPrecision.Request))
         assertEquals("$0.000000", formatUsd(BigDecimal.ZERO, AmountPrecision.Request))

@@ -7,6 +7,8 @@ import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Session-only retry buffer. Never persist it or give the UI a way to read its contents.
@@ -30,27 +32,42 @@ internal class PendingKey(private val session: Session, private val id: Long, va
         }
     }
 
-    @Synchronized
     private fun unpack(): CharArray? {
-        if (closed) return null
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        val bytes = cipher.doFinal(sealed)
+        val (keyBytes, ciphertext) = synchronized(this) {
+            if (closed) return null
+            key.copyOf() to sealed.copyOf()
+        }
         try {
-            val buffer = Charsets.UTF_8.decode(ByteBuffer.wrap(bytes))
-            return try {
-                CharArray(buffer.remaining()).also { buffer.get(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, nonce))
+            val bytes = cipher.doFinal(ciphertext)
+            try {
+                val buffer = Charsets.UTF_8.decode(ByteBuffer.wrap(bytes))
+                return try {
+                    CharArray(buffer.remaining()).also { buffer.get(it) }
+                } finally {
+                    buffer.array().fill('\u0000')
+                }
             } finally {
-                buffer.array().fill('\u0000')
+                bytes.fill(0)
             }
         } finally {
-            bytes.fill(0)
+            keyBytes.fill(0)
+            ciphertext.fill(0)
         }
     }
 
     suspend fun saveTo(vault: LocalKeyVault): KrillResult<Unit> {
-        val chars = unpack() ?: return KrillResult.Failure(KrillError.Unauthorized)
-        return vault.save(id, chars, session)
+        var plain: CharArray? = null
+        try {
+            // Wipe even if the dispatch back to the caller is cancelled.
+            withContext(Dispatchers.Default) { plain = unpack() }
+            val chars = plain ?: return KrillResult.Failure(KrillError.Unauthorized)
+            if (synchronized(this) { closed }) return KrillResult.Failure(KrillError.Unauthorized)
+            return vault.save(id, chars, session)
+        } finally {
+            plain?.fill('\u0000')
+        }
     }
 
     @Synchronized

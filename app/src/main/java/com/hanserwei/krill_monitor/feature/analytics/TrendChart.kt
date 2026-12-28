@@ -20,12 +20,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -61,8 +67,8 @@ internal fun bucketAt(x: Float, width: Int, count: Int): Int =
     (x / width.coerceAtLeast(1) * count).toInt().coerceIn(0, count - 1)
 
 @Composable
-internal fun TrendCard(buckets: List<TrendBucket>?, state: UsageState, onLogs: (LogQuery) -> Unit) {
-    val metric = state.metric
+internal fun TrendCard(buckets: List<TrendBucket>?, state: UsageState, selectedMetric: MutableState<TrendMetric>, onLogs: (LogQuery) -> Unit) {
+    val metric = selectedMetric.value
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerLow) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -70,7 +76,7 @@ internal fun TrendCard(buckets: List<TrendBucket>?, state: UsageState, onLogs: (
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TrendMetric.entries.forEach { choice ->
                     FilterChip(
-                        selected = metric == choice, onClick = { state.metric = choice },
+                        selected = metric == choice, onClick = { selectedMetric.value = choice },
                         label = { Text(stringResource(choice.label)) },
                     )
                 }
@@ -79,25 +85,17 @@ internal fun TrendCard(buckets: List<TrendBucket>?, state: UsageState, onLogs: (
                 Text(stringResource(R.string.no_trend), style = MaterialTheme.typography.bodyMedium)
                 return@Column
             }
-            val index = state.selection.takeIf { it in buckets.indices }
-                ?: buckets.indexOfLast { (metric.number(it) ?: 0.0) > 0 }.takeIf { it >= 0 } ?: buckets.lastIndex
-            val selected = buckets[index]
             val values = remember(metric, buckets) { buckets.map(metric::number) }
-            val title = stringResource(metric.label)
-            val time = selected.range.label()
-            val amount = metric.formatted(selected)
-            val bias = (index + 0.5f) / buckets.size * 2f - 1f
-            Box(Modifier.fillMaxWidth(), contentAlignment = BiasAlignment(bias, 0f)) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium, color = colors.inverseSurface, shadowElevation = 3.dp,
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                        Text(time, style = MaterialTheme.typography.labelSmall)
-                        Text("$title   $amount", style = MaterialTheme.typography.titleMedium)
-                    }
-                }
+            val fallback = remember(values) {
+                values.indexOfLast { (it ?: 0.0) > 0.0 }.takeIf { it >= 0 } ?: values.lastIndex
             }
-            TrendBars(values, index, "$time   $title $amount") { state.selection = it }
+            val selection = { state.selection.takeIf { it in buckets.indices } ?: fallback }
+            val title = stringResource(metric.label)
+            TrendLabel(buckets, metric, title, selection)
+            TrendBars(values, selection, summary = { index ->
+                val bucket = buckets[index]
+                bucket.range.label() + "   " + title + " " + metric.formatted(bucket)
+            }) { state.selection = it }
             val hourly = state.window.period == UsagePeriod.Hours24
             val axis = remember(hourly) {
                 DateTimeFormatter.ofPattern(if (hourly) "HH:mm" else "MM/dd", Locale.ROOT)
@@ -107,7 +105,7 @@ internal fun TrendCard(buckets: List<TrendBucket>?, state: UsageState, onLogs: (
                     Text(axis.format(buckets[i].range.start), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            FilledTonalButton(onClick = { onLogs(selected.logs()) }, modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(onClick = { onLogs(buckets[selection()].logs()) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.bucket_logs))
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.padding(start = 6.dp))
             }
@@ -116,16 +114,46 @@ internal fun TrendCard(buckets: List<TrendBucket>?, state: UsageState, onLogs: (
 }
 
 @Composable
-private fun TrendBars(values: List<Double?>, selected: Int, summary: String, select: (Int) -> Unit) {
-    val max = values.filterNotNull().maxOrNull()?.takeIf { it > 0 } ?: 1.0
+private fun TrendLabel(buckets: List<TrendBucket>, metric: TrendMetric, title: String, selection: () -> Int) {
+    val colors = MaterialTheme.colorScheme
+    val index = selection()
+    val selected = buckets[index]
+    val time = selected.range.label()
+    val amount = metric.formatted(selected)
+    val bias = (index + 0.5f) / buckets.size * 2f - 1f
+    Box(Modifier.fillMaxWidth(), contentAlignment = BiasAlignment(bias, 0f)) {
+        Surface(
+            shape = MaterialTheme.shapes.medium, color = colors.inverseSurface, shadowElevation = 3.dp,
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Text(time, style = MaterialTheme.typography.labelSmall)
+                Text("$title   $amount", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendBars(
+    values: List<Double?>, selectedProvider: () -> Int, summary: (Int) -> String, select: (Int) -> Unit,
+) {
+    val max = remember(values) {
+        var peak = 0.0
+        for (value in values) if (value != null && value > peak) peak = value
+        if (peak > 0) peak else 1.0
+    }
     val colors = MaterialTheme.colorScheme
     val hint = stringResource(R.string.trend_hint)
+    var dragging by remember { mutableStateOf(false) }
+    val grab = remember { PointerIcon(android.view.PointerIcon.TYPE_GRAB) }
+    val grabbing = remember { PointerIcon(android.view.PointerIcon.TYPE_GRABBING) }
     Canvas(
-        Modifier.fillMaxWidth().height(144.dp)
+        Modifier.fillMaxWidth().height(144.dp).pointerHoverIcon(if (dragging) grabbing else grab)
             .semantics {
                 contentDescription = hint
-                stateDescription = summary
-                progressBarRangeInfo = ProgressBarRangeInfo(selected.toFloat(), 0f..values.lastIndex.toFloat(), values.size - 2)
+                val selected = selectedProvider()
+                stateDescription = summary(selected)
+                progressBarRangeInfo = ProgressBarRangeInfo(selected.toFloat(), 0f..values.lastIndex.toFloat(), (values.size - 2).coerceAtLeast(0))
                 setProgress {
                     select(it.roundToInt().coerceIn(values.indices))
                     true
@@ -134,7 +162,9 @@ private fun TrendBars(values: List<Double?>, selected: Int, summary: String, sel
             .pointerInput(values) { detectTapGestures { select(bucketAt(it.x, size.width, values.size)) } }
             .pointerInput(values) {
                 detectHorizontalDragGestures(
-                    onDragStart = { select(bucketAt(it.x, size.width, values.size)) },
+                    onDragStart = { dragging = true; select(bucketAt(it.x, size.width, values.size)) },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
                         select(bucketAt(change.position.x, size.width, values.size))
@@ -142,6 +172,7 @@ private fun TrendBars(values: List<Double?>, selected: Int, summary: String, sel
                 )
             },
     ) {
+        val selected = selectedProvider()
         val step = size.width / values.size
         val width = minOf(step * 0.68f, 30.dp.toPx())
         val radius = CornerRadius(width / 2f)

@@ -1,6 +1,6 @@
 package com.hanserwei.krill_monitor.feature.analytics
 
-import com.hanserwei.krill_monitor.navigation.Navigator
+import com.hanserwei.krill_monitor.navigation.NavigationState
 import com.hanserwei.krill_monitor.navigation.Route
 import com.hanserwei.krill_monitor.navigation.Tab
 import java.math.BigDecimal
@@ -66,21 +66,21 @@ class RequestLogsTest {
 
     @Test
     fun overviewAndKeyHandoffsDoNotEnterSavedBackStackAndModelsRetainTheRange() {
-        val stack = mutableListOf<Route>(Route.Home(Tab.Overview))
-        val navigator = Navigator(stack)
+        val navigator = NavigationState()
+        val stack = navigator.stacks.getValue(Tab.Analytics)
         val day = LocalDate.parse("2026-12-31")
         navigator.openLogs(LogQuery.overview(day, now))
-        assertEquals(Route.Home(Tab.Analytics), stack.last())
-        assertEquals(LogQuery.today(now), navigator.initialLogs)
+        assertEquals(Route.Logs, stack.last())
+        assertEquals(LogQuery.today(now), navigator.handoffs.initialLogs)
         navigator.back()
-        assertNull(navigator.initialLogs)
+        assertNull(navigator.handoffs.initialLogs)
         assertEquals(JsonPrimitive("2026-12-31T23:59:59"), LogQuery.overview(day, now.plusSeconds(120)).body()["end_time"])
         navigator.select(Tab.Keys)
         navigator.openLogs(LogQuery.today(now, tokenId = 98342))
-        assertEquals(JsonPrimitive(98342L), navigator.initialLogs?.body()?.get("token_id"))
+        assertEquals(JsonPrimitive(98342L), navigator.handoffs.initialLogs?.body()?.get("token_id"))
         assertFalse(Json.encodeToString(stack.toList()).contains("98342"))
         navigator.select(Tab.Profile)
-        assertNull(navigator.initialLogs)
+        assertNull(navigator.handoffs.initialLogs)
         val period = UsagePeriod.Days30
         val window = UsageWindow(period, period.window(now))
         val model = window.modelLogs("model/full-name-123456789")

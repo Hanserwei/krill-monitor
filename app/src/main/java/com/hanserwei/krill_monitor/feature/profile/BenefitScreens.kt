@@ -22,12 +22,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.Metric
 import com.hanserwei.krill_monitor.core.designsystem.MetricGrid
@@ -35,7 +36,15 @@ import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.ui.AdaptiveTabs
 import com.hanserwei.krill_monitor.core.ui.PageColumn
 import com.hanserwei.krill_monitor.core.ui.WebPage
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 import java.math.MathContext
+
+private class BenefitsDraft : ViewModel() {
+    val name = mutableStateOf("")
+    val code = mutableStateOf("")
+    val confirm = mutableStateOf(false)
+    val limits = mutableStateMapOf<Long, MutableMap<Period, String>>()
+}
 
 @Composable
 internal fun FamilyScreen(repo: BenefitsRepository, web: (WebPage) -> Unit) {
@@ -43,7 +52,7 @@ internal fun FamilyScreen(repo: BenefitsRepository, web: (WebPage) -> Unit) {
     PageColumn {
         Load(repo, repo::family) { family, reload ->
             if (family == null) {
-                var name by remember { mutableStateOf("") }
+                var name by viewModel { BenefitsDraft() }.name
                 val created = stringResource(R.string.family_created)
                 Panel(stringResource(R.string.create_family)) {
                     Note(stringResource(R.string.family_hint))
@@ -76,7 +85,8 @@ internal fun FamilyScreen(repo: BenefitsRepository, web: (WebPage) -> Unit) {
 private fun MemberCard(
     repo: BenefitsRepository, family: Family, member: FamilyMember, action: Submission, reload: () -> Unit,
 ) {
-    var editing by remember { mutableStateOf(false) }
+    val edits = viewModel { BenefitsDraft() }.limits
+    val amounts = edits[member.id]
     val labels = listOf(stringResource(R.string.family_day), stringResource(R.string.family_week), stringResource(R.string.family_month))
     Panel(member.email ?: "#${member.id}") {
         Note(if (member.owner) stringResource(R.string.family_owner) else stringResource(R.string.family_member))
@@ -85,15 +95,14 @@ private fun MemberCard(
             val amount = if (limit == null) stringResource(R.string.no_limit) else formatUsd(limit)
             Text("${labels[period.ordinal]}　${formatUsd(member.spent[period])} / $amount")
         }
-        if (family.owner && !editing) {
-            FilledTonalButton({ editing = true }, enabled = !action.busy) { Text(stringResource(R.string.edit_limit)) }
-        }
-        if (editing) {
-            val amounts = remember {
-                mutableStateMapOf<Period, String>().apply {
+        if (family.owner && amounts == null) {
+            FilledTonalButton({
+                edits[member.id] = mutableStateMapOf<Period, String>().apply {
                     member.limits.forEach { (period, limit) -> put(period, limit?.toPlainString().orEmpty()) }
                 }
-            }
+            }, enabled = !action.busy) { Text(stringResource(R.string.edit_limit)) }
+        }
+        if (family.owner && amounts != null) {
             Note(stringResource(R.string.family_limits))
             for (period in Period.entries) {
                 Field(
@@ -106,10 +115,10 @@ private fun MemberCard(
                 Button(
                     enabled = !action.busy && amounts.values.all { it.isBlank() || it.money() != null },
                     onClick = {
-                        action.run({ repo.update(family, member, amounts.toMap()) }) { action.show(done); reload() }
+                        action.run({ repo.update(family, member, amounts.toMap()) }) { edits.remove(member.id); action.show(done); reload() }
                     },
                 ) { Text(stringResource(R.string.profile_save)) }
-                TextButton({ editing = false }, enabled = !action.busy) { Text(stringResource(R.string.cancel)) }
+                TextButton({ edits.remove(member.id) }, enabled = !action.busy) { Text(stringResource(R.string.cancel)) }
             }
         }
     }
@@ -121,7 +130,7 @@ internal fun RebateScreen(repo: BenefitsRepository, subTab: MutableIntState, web
     Column {
         AdaptiveTabs(listOf(stringResource(R.string.rebate_stats), stringResource(R.string.rebate_history), stringResource(R.string.withdrawals)), tab) { tab = it }
         if (tab == 0) {
-            PageColumn {
+            PageColumn(maxWidth = 920.dp) {
                 Load(repo, repo::balance) { values, _ ->
                     val labels = listOf(stringResource(R.string.rebate_available), stringResource(R.string.rebate_pending), stringResource(R.string.withdrawing), stringResource(R.string.withdrawn))
                     val icons = listOf(Icons.Rounded.Savings, Icons.Rounded.Schedule, Icons.Rounded.Payments, Icons.Rounded.CheckCircle)
@@ -145,8 +154,9 @@ internal fun RebateScreen(repo: BenefitsRepository, subTab: MutableIntState, web
                         }
                     }
                     if (invite.bound == false) {
-                        var code by remember { mutableStateOf("") }
-                        var confirm by remember { mutableStateOf(false) }
+                        val draft = viewModel { BenefitsDraft() }
+                        var code by draft.code
+                        var confirm by draft.confirm
                         val done = stringResource(R.string.invite_bound)
                         Panel(stringResource(R.string.bind_invite)) {
                             Field(stringResource(R.string.inviter_code), code, enabled = !action.busy) { code = it }
@@ -155,6 +165,7 @@ internal fun RebateScreen(repo: BenefitsRepository, subTab: MutableIntState, web
                             }
                         }
                         if (confirm) AlertDialog(
+                            modifier = Modifier.dismissOnEscape { confirm = false },
                             onDismissRequest = { confirm = false },
                             title = { Text(stringResource(R.string.confirm_invite)) },
                             text = { Text(code.trim()) },
@@ -174,6 +185,7 @@ internal fun RebateScreen(repo: BenefitsRepository, subTab: MutableIntState, web
         } else key(tab) {
             val withdrawal = tab == 2
             Records(
+                section = if (withdrawal) "withdrawals" else "rewards", key = { it.time },
                 load = { repo.rewards(it, withdrawal) },
                 header = { WebButton(web, WebPage.Rebate, stringResource(R.string.web_withdraw)) },
             ) { record ->
@@ -203,6 +215,7 @@ internal fun RebateScreen(repo: BenefitsRepository, subTab: MutableIntState, web
 @Composable
 internal fun WheelScreen(repo: BenefitsRepository, web: (WebPage) -> Unit) {
     Records(
+        section = "spins", key = { it.key ?: it.time },
         load = repo::spins,
         header = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

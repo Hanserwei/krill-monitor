@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,35 +29,48 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.multiplierLabel
 import com.hanserwei.krill_monitor.core.network.RelayLine
+import com.hanserwei.krill_monitor.core.ui.ActionHint
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.PageAction
+import com.hanserwei.krill_monitor.core.ui.actionCursor
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 
 @Composable
 internal fun PricingScreen(repository: StatusRepository, copy: (String) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
     var filter by rememberSerializable(stateSerializer = ModelFilter.serializer()) { mutableStateOf(ModelFilter()) }
-    var sheet by remember { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    BindAction(PageAction.Dismiss) { filter = filter.copy(query = "") }
     PublicList(
         requestKey = repository, label = stringResource(R.string.pricing),
         previous = repository.previousPrices(), load = repository::prices,
-        header = { models ->
+        header = { models, search ->
             if (models != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusPill(stringResource(R.string.price_unit), MaterialTheme.colorScheme.primaryContainer)
                     StatusPill(stringResource(R.string.models_count, models.size))
-                    StatusPill(stringResource(R.string.providers_count, models.distinctBy { it.provider }.size))
+                    StatusPill(stringResource(R.string.providers_count, remember(models) { models.distinctBy { it.provider }.size }))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) { ModelSearch(filter.query) { filter = filter.copy(query = it) } }
-                FilledTonalIconButton(onClick = { sheet = true }, enabled = models != null) {
-                    Icon(Icons.Rounded.Tune, stringResource(R.string.filter_models))
+                Column(Modifier.weight(1f, fill = false).widthIn(max = 560.dp)) { ModelSearch(filter.query, search) { filter = filter.copy(query = it) } }
+                val label = stringResource(R.string.filter_models)
+                ActionHint(label) {
+                    FilledTonalIconButton(
+                        onClick = { sheet = true }, enabled = models != null,
+                        modifier = Modifier.actionCursor(models != null),
+                    ) { Icon(Icons.Rounded.Tune, label) }
                 }
             }
             Column {
@@ -94,16 +109,15 @@ internal fun PricingScreen(repository: StatusRepository, copy: (String) -> Unit)
                 }
             }
         },
-    ) { models ->
-        val matches = models.filterModels(filter).models
-        if (matches.isEmpty()) item {
+        rows = { models -> remember(models, filter) { models.filterModels(filter).models } },
+        rowKey = { it.name },
+        empty = {
             Column {
                 Text(stringResource(R.string.no_price_match))
                 TextButton(onClick = { filter = ModelFilter() }) { Text(stringResource(R.string.reset_filters)) }
             }
-        }
-        items(matches, key = { it.name }) { model -> PriceCard(model, filter, copy) }
-    }
+        },
+    ) { model -> PriceCard(model, filter, fontScale, copy) }
 }
 
 private val ModelGroup.label get() = when (this) {
@@ -139,9 +153,11 @@ private fun PricingSheet(
     onDismiss: () -> Unit,
     apply: (ModelFilter) -> Unit,
 ) {
-    var draft by remember { mutableStateOf(current) }
+    var draft by rememberSerializable(stateSerializer = ModelFilter.serializer()) { mutableStateOf(current) }
     val results = remember(models, draft) { models.filterModels(draft) }
     ModalBottomSheet(
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        modifier = Modifier.dismissOnEscape(onDismiss),
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -164,7 +180,7 @@ private fun PricingSheet(
                 SheetLabel(R.string.public_group)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(draft.group == null, { draft = draft.copy(group = null) }, { Text(stringResource(R.string.all)) })
-                    ModelGroup.entries.filter { group -> models.any { it.group == group } }.forEach { group ->
+                    remember(models) { ModelGroup.entries.filter { group -> models.any { it.group == group } } }.forEach { group ->
                         FilterChip(
                             draft.group == group, { draft = draft.copy(group = group) },
                             { Text(stringResource(group.label)) },
@@ -186,8 +202,10 @@ private fun PricingSheet(
                 )
                 SheetLabel(R.string.pricing_provider)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val suppliers = models.map { it.provider }.distinct().sortedByDescending { results.providers[it] ?: 0 }
-                    for (name in listOf(null) + suppliers) {
+                    val suppliers = remember(models, results.providers) {
+                        listOf(null) + models.map { it.provider }.distinct().sortedByDescending { results.providers[it] ?: 0 }
+                    }
+                    for (name in suppliers) {
                         val count = if (name == null) results.providers.values.sum() else results.providers[name] ?: 0
                         FilterChip(
                             selected = draft.provider == name,

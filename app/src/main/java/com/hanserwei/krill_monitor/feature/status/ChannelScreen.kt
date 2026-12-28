@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -22,14 +21,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +52,10 @@ import com.hanserwei.krill_monitor.core.network.ChannelPeriod
 import com.hanserwei.krill_monitor.core.network.ChannelSnapshot
 import com.hanserwei.krill_monitor.core.network.Health
 import com.hanserwei.krill_monitor.core.network.PublicClient
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.PageAction
+import com.hanserwei.krill_monitor.core.ui.ResponsiveChoices
+import com.hanserwei.krill_monitor.core.ui.actionCursor
 import java.math.RoundingMode
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -63,51 +67,54 @@ internal fun ChannelScreen(client: PublicClient) {
     var period by rememberSaveable { mutableStateOf(ChannelPeriod.Day) }
     var query by rememberSaveable { mutableStateOf("") }
     var affected by rememberSaveable { mutableStateOf(false) }
-    var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var collapsed by rememberSaveable(
+        stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() }),
+    ) { mutableStateOf(emptySet()) }
+    val palette = MaterialTheme.colorScheme
+    val semantic = LocalKrillColors.current
+    val resources = LocalResources.current
+    val healthColors = remember(palette, semantic) {
+        Health.entries.map {
+            when (it) {
+                Health.Normal -> semantic.success
+                Health.Unstable -> semantic.warning
+                Health.Down -> palette.error
+                Health.Unknown -> if (palette.surface.luminance() > 0.5f) Color(0xFF999DA2) else Color(0xFF75797E)
+            }
+        }
+    }
+    val healthLabels = remember(resources, resources.configuration.locales) {
+        Health.entries.map { resources.getString(it.label) }
+    }
+    BindAction(PageAction.Dismiss) { query = "" }
     PublicList(
         requestKey = period, label = stringResource(R.string.status_title),
         previous = client.previous(period),
         load = { client.channelStatus(period, it) }, poll = true,
-        header = { report ->
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                ChannelPeriod.entries.forEachIndexed { index, choice ->
-                    SegmentedButton(
-                        selected = period == choice,
-                        onClick = { period = choice },
-                        shape = SegmentedButtonDefaults.itemShape(index, ChannelPeriod.entries.size),
-                    ) {
-                        Text(stringResource(when (choice) {
-                            ChannelPeriod.Day -> R.string.channel_day
-                            ChannelPeriod.ThreeDays -> R.string.channel_three_days
-                            ChannelPeriod.Week -> R.string.channel_week
-                        }))
-                    }
-                }
-            }
-            ModelSearch(query) { query = it }
+        header = { report, search ->
+            ResponsiveChoices(ChannelPeriod.entries, period, { choice ->
+                stringResource(when (choice) {
+                    ChannelPeriod.Day -> R.string.channel_day
+                    ChannelPeriod.ThreeDays -> R.string.channel_three_days
+                    ChannelPeriod.Week -> R.string.channel_week
+                })
+            }) { period = it }
+            ModelSearch(query, search) { query = it }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!affected, { affected = false }, { Text(stringResource(R.string.all)) })
                 FilterChip(affected, { affected = true }, { Text(stringResource(R.string.affected_only)) })
             }
-            if (report != null) ChannelLegend(report, period.step)
+            if (report != null) ChannelLegend(report, period.step, healthColors, healthLabels)
         },
-    ) { report ->
-        val groups = report.groups(query, affected)
-        if (groups.isEmpty()) item { Text(stringResource(R.string.no_status_match)) }
-        items(groups.entries.toList(), key = { it.key }) { (name, models) ->
-            ChannelCard(name, models, name !in collapsed) {
-                collapsed = if (name in collapsed) collapsed - name else collapsed + name
-            }
+        rows = { report -> remember(report, query, affected) { report.groups(query, affected).entries.toList() } },
+        rowKey = { it.key },
+        empty = { Text(stringResource(R.string.no_status_match)) },
+    ) { (name, models) ->
+        val expanded by remember(name) { computedStateOf { name !in collapsed } }
+        ChannelCard(name, models, expanded, healthColors, healthLabels) {
+            collapsed = if (name in collapsed) collapsed - name else collapsed + name
         }
     }
-}
-
-@Composable
-private fun Health.color(): Color = when (this) {
-    Health.Normal -> LocalKrillColors.current.success
-    Health.Unstable -> LocalKrillColors.current.warning
-    Health.Down -> MaterialTheme.colorScheme.error
-    Health.Unknown -> if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFF999DA2) else Color(0xFF75797E)
 }
 
 private val Health.label get() = when (this) {
@@ -118,13 +125,16 @@ private val Health.label get() = when (this) {
 }
 
 @Composable
-private fun ChannelLegend(snapshot: ChannelSnapshot, step: Int) {
+private fun ChannelLegend(snapshot: ChannelSnapshot, step: Int, colors: List<Color>, labels: List<String>) {
+    val counts = remember(snapshot) {
+        IntArray(Health.entries.size).also { counts -> snapshot.models.forEach { counts[it.current.ordinal]++ } }
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (status in listOf(Health.Normal, Health.Unstable, Health.Down, Health.Unknown)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(9.dp).background(status.color(), CircleShape))
+                Box(Modifier.size(9.dp).background(colors[status.ordinal], CircleShape))
                 Text(
-                    stringResource(status.label) + " " + snapshot.models.count { it.current == status },
+                    labels[status.ordinal] + " " + counts[status.ordinal],
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
@@ -137,40 +147,40 @@ private fun ChannelLegend(snapshot: ChannelSnapshot, step: Int) {
 }
 
 @Composable
-private fun ChannelCard(name: String, models: List<ChannelModel>, expanded: Boolean, toggle: () -> Unit) {
-    val worst = models.maxOf { it.current }
+private fun ChannelCard(name: String, models: List<ChannelModel>, expanded: Boolean, colors: List<Color>, labels: List<String>, toggle: () -> Unit) {
+    val worst = remember(models) { models.maxOf { it.current } }
     val action = stringResource(if (expanded) R.string.channel_collapse else R.string.channel_expand)
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column {
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = action, onClick = toggle)
+                Modifier.fillMaxWidth().actionCursor().clickable(onClickLabel = action, onClick = toggle)
                     .heightIn(min = 48.dp).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.size(11.dp).background(worst.color(), CircleShape))
+                Box(Modifier.size(11.dp).background(colors[worst.ordinal], CircleShape))
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 StatusPill(stringResource(R.string.models_count, models.size))
                 Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, action)
             }
             if (expanded) models.forEach { model ->
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                ChannelRow(model)
+                ChannelRow(model, colors, labels)
             }
         }
     }
 }
 
 @Composable
-private fun ChannelRow(model: ChannelModel) {
+private fun ChannelRow(model: ChannelModel, colors: List<Color>, labels: List<String>) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(model.model, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(
-                stringResource(model.current.label), style = MaterialTheme.typography.labelMedium,
-                color = if (model.current == Health.Unknown) MaterialTheme.colorScheme.onSurfaceVariant else model.current.color(),
+                labels[model.current.ordinal], style = MaterialTheme.typography.labelMedium,
+                color = if (model.current == Health.Unknown) MaterialTheme.colorScheme.onSurfaceVariant else colors[model.current.ordinal],
             )
         }
-        HealthBar(model.history)
+        HealthBar(model.history, colors, labels)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             model.throughputP50?.let {
                 StatusPill(stringResource(R.string.throughput_p50, it.setScale(1, RoundingMode.HALF_UP).toPlainString()))
@@ -186,19 +196,19 @@ private fun ChannelRow(model: ChannelModel) {
 }
 
 @Composable
-private fun HealthBar(history: List<Health>) {
-    val colors = Health.entries.map { it.color() }
-    val labels = Health.entries.map { stringResource(it.label) }
-    val description = history.joinToString("、") { labels[it.ordinal] }
+private fun HealthBar(history: List<Health>, colors: List<Color>, labels: List<String>) {
+    if (history.isEmpty()) return
+    val description = remember(history, labels) { history.joinToString("、") { labels[it.ordinal] } }
     Canvas(Modifier.fillMaxWidth().height(22.dp).semantics { contentDescription = description }) {
         val step = size.width / history.size
         val gap = minOf(2.dp.toPx(), step / 4)
-        history.forEachIndexed { index, health ->
+        val barSize = Size(step - gap, size.height)
+        val radius = CornerRadius(2.dp.toPx())
+        for (index in history.indices) {
             drawRoundRect(
-                color = colors[health.ordinal],
+                color = colors[history[index].ordinal],
                 topLeft = Offset(step * index, 0f),
-                size = Size(step - gap, size.height),
-                cornerRadius = CornerRadius(2.dp.toPx()),
+                size = barSize, cornerRadius = radius,
             )
         }
     }

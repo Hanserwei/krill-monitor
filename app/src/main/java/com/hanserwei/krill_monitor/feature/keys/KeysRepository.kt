@@ -12,6 +12,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -161,9 +162,15 @@ internal class KeysRepository(private val account: AccountClient, clock: TimeSou
             is KrillResult.Success -> {
                 val received = response.value
                 val issued = IssuedKey(received.item, old == null)
+                val buffer = withContext(Dispatchers.Default) {
+                    PendingKey(owner, issued.key.id, received.token)
+                }
                 synchronized(this) {
-                    if (!current) return KrillResult.Failure(KrillError.Unauthorized)
-                    pending = PendingKey(owner, issued.key.id, received.token)
+                    if (!current) {
+                        buffer.close()
+                        return KrillResult.Failure(KrillError.Unauthorized)
+                    }
+                    pending = buffer
                 }
                 persist(issued, vault)
             }

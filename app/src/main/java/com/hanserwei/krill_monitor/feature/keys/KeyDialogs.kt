@@ -35,26 +35,38 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.security.VisibleKey
+import com.hanserwei.krill_monitor.core.ui.PrivateContent
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 
 internal sealed interface KeyDialog {
-    data class Name(val item: ApiKey? = null) : KeyDialog
+    data class Name(val item: ApiKey? = null) : KeyDialog {
+        var name by mutableStateOf(item?.name.orEmpty())
+    }
     data class Confirm(val item: ApiKey, val action: KeyAction) : KeyDialog
-    data class Edit(val item: ApiKey, val issued: IssuedKey? = null) : KeyDialog
+    data class Edit(val item: ApiKey, val issued: IssuedKey? = null) : KeyDialog {
+        var draft by mutableStateOf<KeyDraft?>(null)
+        val conflict = mutableStateOf<String?>(null)
+        val confirmDisable = mutableStateOf(false)
+    }
 }
 
 @Composable
-internal fun NameDialog(item: ApiKey?, dismiss: () -> Unit, submit: (String) -> Unit) {
-    var name by remember { mutableStateOf(item?.name.orEmpty()) }
+internal fun NameDialog(dialog: KeyDialog.Name, dismiss: () -> Unit, submit: (String) -> Unit) {
+    val item = dialog.item
+    val name = dialog.name
     val title = stringResource(if (item == null) R.string.key_create else R.string.key_rename)
     AlertDialog(
+        modifier = Modifier.dismissOnEscape(dismiss),
         onDismissRequest = dismiss, title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (item == null) Text(stringResource(R.string.key_create_help))
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.key_name)) },
-                )
+                PrivateContent {
+                    OutlinedTextField(
+                        value = name, onValueChange = { dialog.name = it }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.key_name)) },
+                    )
+                }
             }
         },
         confirmButton = {
@@ -71,6 +83,7 @@ internal fun NameDialog(item: ApiKey?, dismiss: () -> Unit, submit: (String) -> 
 internal fun DangerDialog(label: Int, message: String, dismiss: () -> Unit, submit: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     AlertDialog(
+        modifier = Modifier.dismissOnEscape(dismiss),
         onDismissRequest = dismiss,
         icon = { Icon(Icons.Rounded.Warning, null, tint = colors.error) },
         title = { Text(stringResource(label), color = colors.error) },
@@ -88,6 +101,7 @@ internal fun DangerDialog(label: Int, message: String, dismiss: () -> Unit, subm
 @Composable
 internal fun RevealDialog(key: VisibleKey, dismiss: () -> Unit, copy: () -> Unit) {
     AlertDialog(
+        modifier = Modifier.dismissOnEscape(dismiss),
         onDismissRequest = dismiss,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.local_key, key.keyId)) },

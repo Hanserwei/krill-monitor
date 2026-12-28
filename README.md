@@ -19,7 +19,9 @@ Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端�
 ## 外观与设备适配
 
 - Material 3 Expressive 使用分组圆角 ListItem、动态按钮形状、折叠顶栏和动效主题。默认跟随系统并开启 Material You 动态取色。在「我的 → 外观与主题」切换浅色、深色或关闭动态取色使用品牌色，设置保存在 Preferences DataStore。
-- 手机上使用五项底部导航，宽屏和较矮的横屏采用侧栏。可用宽度至少 840 dp 时「我的」分两栏显示。WindowManager 报告分隔铰链时避开铰链，桌面姿态使用上半屏。
+- 窗口宽度小于 600 dp 时使用底部导航，详情页全屏显示。600 dp 起使用侧栏，切换五个标签可以保留各自的浏览位置。在其他标签的首页返回时会先回到「概览」。
+- 展开宽度下，密钥和详情、工单和会话、个人中心和服务、关于和许可文档可以同时显示。折叠屏按系统报告的铰链位置划分区域。公告、密钥、渠道和模型卡片按可用宽度排列。
+- 键盘可用 `Ctrl+1` 至 `Ctrl+5` 切换标签，`Ctrl+R` 或 `F5` 刷新，`Ctrl+F` 搜索或打开日志筛选。密钥和工单列表支持 `Ctrl+N` 新建。登录、提交工单和发送回复支持 `Ctrl+Enter`。`Esc` 可取消搜索或关闭弹窗。
 - 使用系统 sp 字号以适应 Android 14+ 非线性字体缩放。大字号下标签可横向滚动、操作按钮可换行、指标卡可转为单列。图标按钮提供朗读说明，交互目标至少 48 dp。子页支持系统预测性返回。
 - 顶栏「关于应用」和「我的 → 开源协议与第三方声明」均可离线打开 `assets/licenses/` 中的 MIT、Apache 2.0 与第三方声明。点按版本号即可复制。
 
@@ -28,7 +30,7 @@ Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端�
 - 概览按北京时间（UTC+8）归日，统计缓存 5 分钟。下拉可主动刷新，收到 429 后遵守各接口的冷却时间。部分数据暂时不可用时保留当日已取得的结果，缺失值显示「—」。
 - 订阅卡显示官网接入点和额度窗口。美元及 Credits 按剩余比例展示，请求次数按已用比例展示。重置卡先预览具体订阅的可恢复金额，确认后才使用。
 - 充值通过 Custom Tabs 打开官网。好友体验卡仅可发给未注册邮箱。官网启用人机验证或验证配置无法确认时，发放和修改需在官网个人中心完成，未领取的邀请可在应用内撤回。浏览器与应用分别登录。
-- 顶栏铃铛和系统公告均可匿名访问。公告按官网更新时间倒序展示，优惠码可点按复制。标签由客户端归类，含图片的公告提供官网完整原文入口。已读时间与体验卡使用的随机安装标识保存在单独的本机 DataStore。
+- 顶栏铃铛和系统公告均可匿名访问。公告按官网更新时间倒序展示，优惠码可点按复制。标签由客户端归类，含图片或正文超过 65,536 个 UTF-16 代码单元的公告提供官网原文入口。超长正文不在本地解析。已读时间与体验卡使用的随机安装标识保存在单独的本机 DataStore。
 
 ## 用量分析与请求日志
 
@@ -73,7 +75,7 @@ Krill Monitor 是面向 Android 14 及以上系统的 Krill 非官方客户端�
 
 支持 15 款客户端，包括 Claude Code、Codex、Cursor、Cherry Studio、OpenCode、OpenClaw、Hermes、dsh、Grok Build、TRAE SOLO、WorkBuddy、ZCode、Read Frog、Kiss Translator 和沉浸式翻译。各渠道按官网教程显示适用选项。
 
-官网浏览器与应用会话相互独立。支付、实名提现、人机验证和未确认契约的写操作只在对应官网页面完成。操作后可返回刷新。工单图片随正文内联提交，客户端限制为每张 2 MiB，不申请存储权限。请在发送前自行遮挡敏感信息。密码、验证码、TOTP 密钥、Webhook 地址和工单草稿不写入导航栈或本机文件，页面重建后需重新填写。
+官网浏览器与应用会话相互独立。支付、实名提现、人机验证和未确认契约的写操作只在对应官网页面完成。操作后可返回刷新。工单图片随正文内联提交，客户端限制为每张 2 MiB，不申请存储权限。请在发送前自行遮挡敏感信息。密码、验证码、TOTP 密钥、Webhook 地址和工单草稿只在内存中处理。登录、工单和筛选等页面的草稿可跨旋转保留，退出对应页面或进程被回收后会清除。登录输入的密码和验证码在应用进入后台时清空。
 
 ## 登录和本机安全
 
@@ -98,8 +100,10 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 bash tools/release-apk.test.sh
 git diff --check
 ./gradlew lintDebug
+./gradlew :app:testDebugScreenshotTestDefaultTestSuite
 ```
 
+- 多尺寸截图测试使用 AGP 的实验性测试套件。访客概览、统计和个人中心各有手机、折叠屏、平板、桌面和窄屏大字号五组预览。参考图在 `app/src/screenshotTestDefaultDebug/reference/`，比对报告在 `app/build/reports/tests/testDebugScreenshotTestDefaultTestSuite/`。
 - 调试版位于 `app/build/outputs/apk/debug/app-debug.apk`。
 - 经 R8 完整优化和资源压缩的未签名版位于 `app/build/outputs/apk/release/app-release-unsigned.apk`。
 - 测试使用 Ktor MockEngine、可控时钟和临时目录，覆盖认证流程、响应上限、一次性写入、匿名请求隔离、渠道历史聚合、测速超时与推荐、模型筛选与多模态报价、会话失效、密钥编解码与隔离、轮换保护、渠道互斥、白名单和限额校验、缓存、外观设置、路由栈、北京时间分桶、协议映射、日志筛选与分页。个人服务还覆盖告警枚举与字段类型、改密与发码、TOTP、图片与工单状态、订单和拼团、家庭权限、返利与摇摇卡、配置组合及分屏计算。JVM 测试使用临时密钥，系统认证仍需在设置了锁屏凭据的 Android 设备上验证。
@@ -116,7 +120,8 @@ git diff --check
 | JDK / JVM 字节码 | 25 / 21 |
 | minSdk / compileSdk / targetSdk / Build Tools | 34 / 37.2 / 37 / 37.0.0 |
 | Compose BOM / UI、Foundation / Material 3 / Material Icons Extended | 2026.12.00 / 1.13.1 / 1.5.0 / 1.7.8 |
-| Navigation 3 Runtime、UI / Lifecycle ViewModel、Runtime Compose | 1.2.2 / 2.11.1 |
+| Navigation 3 Runtime、UI / Lifecycle ViewModel、Runtime Compose、ViewModel Navigation 3 | 1.2.2 / 2.11.1 |
+| Material 3 Navigation Suite / Adaptive、Adaptive Layout、Adaptive Navigation 3 | 1.5.0 / 1.3.0 |
 | Activity Compose / Core KTX / Browser / DataStore Preferences / WindowManager | 1.13.1 / 1.20.0 / 1.10.0 / 1.3.0 / 1.5.1 |
 | Ktor Core、OkHttp、Mock | 3.6.3 |
 | kotlinx.serialization JSON / kotlinx.coroutines Android、Test | 1.13.0 / 1.11.0 |

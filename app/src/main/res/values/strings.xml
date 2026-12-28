@@ -6,6 +6,11 @@
     <string name="status">状态</string>
     <string name="profile">我的</string>
     <string name="back">返回</string>
+    <string name="refresh">刷新</string>
+    <string name="find">搜索或筛选</string>
+    <string name="new_item">新建密钥或工单</string>
+    <string name="submit_form">登录、提交工单或发送回复</string>
+    <string name="dismiss">取消搜索或关闭弹窗</string>
     <string name="load_error">加载失败</string>
     <string name="retry">重试</string>
     <string name="no_browser">未找到可用的浏览器</string>

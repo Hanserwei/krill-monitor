@@ -22,12 +22,12 @@ internal class VisibleKey(val keyId: Long, val chars: CharArray)
 
 /** Activity scoped. Callers supply only keyId; the account is always captured from verified state. */
 internal class LocalKeyVault(
-    filesDir: File,
+    filesDir: () -> File,
     private val sessions: SessionStore,
     private val keys: VaultKeys,
     private val clipboard: (CharArray) -> Unit,
 ) : AutoCloseable {
-    private val directory = File(filesDir, VAULT_DIR)
+    private val directory by lazy { File(filesDir(), VAULT_DIR) }
     private val writes = Mutex()
     private val visible = MutableStateFlow<VisibleKey?>(null)
     val revealed = visible.asStateFlow()
@@ -39,20 +39,27 @@ internal class LocalKeyVault(
     @Synchronized
     fun start() { foreground = true }
 
-    @Synchronized
-    fun stop() {
-        foreground = false
-        lock()
+    fun stop() = reset(stopping = true)
+    fun lock() = reset(stopping = false)
+
+    private fun reset(stopping: Boolean) {
+        val operation = synchronized(this) {
+            if (stopping) foreground = false
+            detachAndWipe()
+        }
+        // Cancellation handlers may call BiometricPrompt over Binder.
+        operation?.cancel()
     }
 
-    @Synchronized
-    fun lock() {
-        pending?.cancel()
+    // Caller holds the monitor. Never invoke a platform callback here.
+    private fun detachAndWipe(): Job? {
+        val operation = pending
         pending = null
         saving?.fill('\u0000')
         saving = null
         visible.value?.chars?.fill('\u0000')
         visible.value = null
+        return operation
     }
 
     override fun close() {
@@ -156,17 +163,25 @@ internal class LocalKeyVault(
                 ensureActive()
                 plain = VaultCodec.open(authenticated, id, record)
             }
-            val context = currentCoroutineContext()
-            synchronized(this) {
-                context.ensureActive()
-                check(foreground && pending === context.job && sessions.current === session)
-                val value = checkNotNull(plain)
-                when (action) {
-                    VaultAction.View -> {
-                        visible.value = VisibleKey(keyId, value)
-                        plain = null // lock() takes ownership
+            val value = checkNotNull(plain)
+            val operation = currentCoroutineContext().job
+            fun verify() {
+                operation.ensureActive()
+                check(foreground && pending === operation && sessions.current === session)
+            }
+            when (action) {
+                VaultAction.View -> synchronized(this) {
+                    verify()
+                    visible.value = VisibleKey(keyId, value)
+                    plain = null // lock() takes ownership
+                }
+                VaultAction.Copy -> withContext(Dispatchers.IO) {
+                    synchronized(this@LocalKeyVault) {
+                        verify()
+                        saving = value // stop/reset can still wipe the buffer during IPC
                     }
-                    VaultAction.Copy -> clipboard(value)
+                    ensureActive()
+                    clipboard(value)
                 }
             }
         } finally {
@@ -185,7 +200,7 @@ internal class LocalKeyVault(
             val job = coroutineContext.job
             synchronized(this@LocalKeyVault) {
                 check(foreground && pending == null && session === sessions.current)
-                lock()
+                detachAndWipe()
                 pending = job
                 saving = input
             }

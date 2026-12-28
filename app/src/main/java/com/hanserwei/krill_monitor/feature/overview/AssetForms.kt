@@ -4,9 +4,11 @@ import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,8 +45,19 @@ import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.model.formatUsd
+import com.hanserwei.krill_monitor.core.ui.PrivateContent
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 import kotlinx.coroutines.launch
+
+internal class AssetDraft(val sheet: AssetSheet) {
+    val code = mutableStateOf("")
+    val target = mutableStateOf((sheet as? AssetSheet.Reset)?.card?.targets?.singleOrNull()?.id)
+    val confirming = mutableStateOf(false)
+    val editing = mutableStateOf<Voucher?>(null)
+    val revoking = mutableStateOf<Voucher?>(null)
+    val recipients = mutableMapOf<Long?, androidx.compose.runtime.MutableState<String>>()
+}
 
 internal typealias Submit = (suspend () -> String) -> Unit
 
@@ -62,7 +75,7 @@ internal fun <T> Resources.feedback(result: KrillResult<T>, success: (T) -> Stri
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AssetForms(
-    sheet: AssetSheet,
+    draft: AssetDraft,
     state: OverviewState,
     repository: OverviewRepository,
     notify: (String) -> Unit,
@@ -85,12 +98,15 @@ internal fun AssetForms(
             }
         }
     }
+    val sheet = draft.sheet
     val title = when (sheet) {
         AssetSheet.Redeem -> R.string.redeem
         is AssetSheet.Reset -> R.string.reset_title
         is AssetSheet.Gift -> R.string.give
     }
     ModalBottomSheet(
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        modifier = Modifier.dismissOnEscape { if (!busy) dismiss() },
         onDismissRequest = { if (!busy) dismiss() },
         sheetGesturesEnabled = !busy,
         sheetState = rememberBottomSheetState(
@@ -99,25 +115,27 @@ internal fun AssetForms(
             confirmValueChange = { !busy || it != SheetValue.Hidden },
         ),
     ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            when (sheet) {
-                AssetSheet.Redeem -> RedeemForm(repository, busy, submit)
-                is AssetSheet.Reset -> ResetForm(sheet.card, repository, busy, submit)
-                is AssetSheet.Gift -> GiftForm(sheet.subscription, state.gifts, repository, busy, submit, website)
+        PrivateContent {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                when (sheet) {
+                    AssetSheet.Redeem -> RedeemForm(draft, repository, busy, submit)
+                    is AssetSheet.Reset -> ResetForm(draft, sheet.card, repository, busy, submit)
+                    is AssetSheet.Gift -> GiftForm(draft, sheet.subscription, state.gifts, repository, busy, submit, website)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RedeemForm(repository: OverviewRepository, busy: Boolean, submit: Submit) {
+private fun RedeemForm(draft: AssetDraft, repository: OverviewRepository, busy: Boolean, submit: Submit) {
     val resources = LocalResources.current
-    var code by remember { mutableStateOf("") }
+    var code by draft.code
     OutlinedTextField(
         value = code, onValueChange = { code = it }, modifier = Modifier.fillMaxWidth(),
         singleLine = true, enabled = !busy, label = { Text(stringResource(R.string.redeem_hint)) },
@@ -142,11 +160,11 @@ private fun RedeemForm(repository: OverviewRepository, busy: Boolean, submit: Su
 }
 
 @Composable
-private fun ResetForm(card: ResetCard, repository: OverviewRepository, busy: Boolean, submit: Submit) {
+private fun ResetForm(draft: AssetDraft, card: ResetCard, repository: OverviewRepository, busy: Boolean, submit: Submit) {
     val resources = LocalResources.current
-    var target by remember { mutableStateOf(card.targets.singleOrNull()?.id) }
+    var target by draft.target
     var preview by remember { mutableStateOf<KrillResult<ResetPreview>?>(null) }
-    var confirming by remember { mutableStateOf(false) }
+    var confirming by draft.confirming
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(target, attempt) {
         val id = target ?: return@LaunchedEffect
@@ -205,6 +223,7 @@ private fun ResetForm(card: ResetCard, repository: OverviewRepository, busy: Boo
 @Composable
 internal fun ConfirmAction(label: String, message: String, cancel: () -> Unit, confirm: () -> Unit) {
     AlertDialog(
+        modifier = Modifier.dismissOnEscape(cancel),
         onDismissRequest = cancel, title = { Text(label) }, text = { Text(message) },
         dismissButton = { TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) } },
         confirmButton = { Button(onClick = confirm) { Text(label) } },

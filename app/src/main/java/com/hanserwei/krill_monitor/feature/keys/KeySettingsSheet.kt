@@ -3,9 +3,11 @@ package com.hanserwei.krill_monitor.feature.keys
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,7 +45,9 @@ import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
+import com.hanserwei.krill_monitor.core.ui.PrivateContent
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 import com.hanserwei.krill_monitor.feature.analytics.formatRequestCost
 import java.math.BigDecimal
 import kotlinx.coroutines.launch
@@ -52,96 +56,105 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun KeySettingsSheet(
     repository: KeysRepository,
-    item: ApiKey,
-    issued: IssuedKey?,
+    dialog: KeyDialog.Edit,
     dismiss: () -> Unit,
     done: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf<KeyDraft?>(null) }
+    val item = dialog.item
+    val issued = dialog.issued
+    val draft = dialog.draft
     var readError by remember { mutableStateOf<KrillError?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<KrillError?>(null) }
     val creating = issued?.created == true
     LaunchedEffect(retry) {
+        if (draft != null) return@LaunchedEffect
         readError = null
         when (val result = repository.settings(item, creating, refresh = retry > 0)) {
-            is KrillResult.Success -> draft = KeyDraft(result.value)
+            is KrillResult.Success -> dialog.draft = KeyDraft(result.value)
             is KrillResult.Failure -> readError = result.error
         }
     }
     ModalBottomSheet(
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        modifier = Modifier.dismissOnEscape { if (!saving) dismiss() },
         onDismissRequest = { if (!saving) dismiss() },
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
             confirmValueChange = { !saving || it != SheetValue.Hidden },
         ),
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            Text(stringResource(R.string.key_configure), style = MaterialTheme.typography.headlineSmall)
-            Text(
-                listOfNotNull(item.name ?: "#${item.id}", item.prefix).joinToString("  ·  "),
-                style = MaterialTheme.typography.bodyMedium, maxLines = 2,
-            )
-            if (issued != null) {
-                Text(
-                    stringResource(R.string.key_secured), color = LocalKrillColors.current.success,
-                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            val current = draft
+        PrivateContent {
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             ) {
-                when {
-                    current != null -> SettingsFields(current, !saving) { draft = it }
-                    readError == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else -> {
-                        ReadIssue(stringResource(R.string.key_channels), readError)
-                        TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
-                    }
+                Text(stringResource(R.string.key_configure), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    listOfNotNull(item.name ?: "#${item.id}", item.prefix).joinToString("  ·  "),
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                )
+                if (issued != null) {
+                    Text(
+                        stringResource(R.string.key_secured), color = LocalKrillColors.current.success,
+                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
-            }
-            HorizontalDivider()
-            if (saveError != null) Text(
-                stringResource(if (saveError is KrillError.RateLimited) R.string.write_limited else R.string.key_config_partial),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-            )
-            if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Button(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                enabled = !saving && current?.valid == true,
-                onClick = {
-                    if (current != null && !saving) {
-                        saving = true
-                        saveError = null
-                        scope.launch {
-                            when (val result = repository.save(current, creating)) {
-                                is KrillResult.Success -> done()
-                                is KrillResult.Failure -> saveError = result.error
-                            }
-                            saving = false
+                val current = draft
+                Column(
+                    Modifier.padding(vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when {
+                        current != null -> SettingsFields(dialog, current, !saving) { dialog.draft = it }
+                        readError == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else -> {
+                            ReadIssue(stringResource(R.string.key_channels), readError)
+                            TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
                         }
                     }
-                },
-            ) { Text(stringResource(if (issued == null) R.string.key_save else R.string.key_save_view)) }
-            TextButton(
-                enabled = !saving, modifier = Modifier.fillMaxWidth(),
-                onClick = if (issued == null) dismiss else done,
-            ) { Text(stringResource(if (issued == null) R.string.cancel else R.string.key_skip_view)) }
+                }
+                HorizontalDivider()
+                if (saveError != null) Text(
+                    stringResource(if (saveError is KrillError.RateLimited) R.string.write_limited else R.string.key_config_partial),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                )
+                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Button(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    enabled = !saving && current?.valid == true,
+                    onClick = {
+                        if (current != null && !saving) {
+                            saving = true
+                            saveError = null
+                            scope.launch {
+                                when (val result = repository.save(current, creating)) {
+                                    is KrillResult.Success -> done()
+                                    is KrillResult.Failure -> saveError = result.error
+                                }
+                                saving = false
+                            }
+                        }
+                    },
+                ) { Text(stringResource(if (issued == null) R.string.key_save else R.string.key_save_view)) }
+                TextButton(
+                    enabled = !saving, modifier = Modifier.fillMaxWidth(),
+                    onClick = if (issued == null) dismiss else done,
+                ) { Text(stringResource(if (issued == null) R.string.cancel else R.string.key_skip_view)) }
+            }
         }
     }
 }
 
 @Composable
-private fun SettingsFields(draft: KeyDraft, enabled: Boolean, change: (KeyDraft) -> Unit) {
+private fun SettingsFields(dialog: KeyDialog.Edit, draft: KeyDraft, enabled: Boolean, change: (KeyDraft) -> Unit) {
     val key = draft.settings.key
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    var conflict by remember { mutableStateOf<String?>(null) }
-    var confirmDisable by remember { mutableStateOf(false) }
+    var conflict by dialog.conflict
+    var confirmDisable by dialog.confirmDisable
     Text(stringResource(R.string.key_channels), style = typography.titleMedium)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         draft.settings.catalog.forEach { channel ->
@@ -177,6 +190,7 @@ private fun SettingsFields(draft: KeyDraft, enabled: Boolean, change: (KeyDraft)
     if (draft.selected.isEmpty()) Text(stringResource(R.string.key_empty_channels), style = typography.bodySmall)
     conflict?.let {
         AlertDialog(
+            modifier = Modifier.dismissOnEscape { conflict = null },
             onDismissRequest = { conflict = null }, title = { Text(stringResource(R.string.key_conflict_title)) },
             text = { Text(stringResource(R.string.key_conflict, it)) },
             confirmButton = { TextButton(onClick = { conflict = null }) { Text(stringResource(R.string.confirm_time)) } },

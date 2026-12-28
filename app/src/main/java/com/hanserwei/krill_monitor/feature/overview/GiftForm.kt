@@ -33,6 +33,7 @@ import com.hanserwei.krill_monitor.core.ui.ReadIssue
 
 @Composable
 internal fun GiftForm(
+    draft: AssetDraft,
     subscription: Long,
     section: Section<Gifts>,
     repository: OverviewRepository,
@@ -42,12 +43,12 @@ internal fun GiftForm(
 ) {
     val resources = LocalResources.current
     val data = section.data
-    val vouchers = data?.forSubscription(subscription)
+    val vouchers = remember(data, subscription) { data?.forSubscription(subscription) }
     val available = vouchers?.filter { it.available }
     val sent = vouchers.orEmpty().filter { it.status == "pending" || it.status == "claimed" }
     val active = data?.enabled == true
-    var editing by remember { mutableStateOf<Voucher?>(null) }
-    var revoking by remember { mutableStateOf<Voucher?>(null) }
+    var editing by draft.editing
+    var revoking by draft.revoking
     var allowed by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(active, vouchers) {
         if (active && vouchers.orEmpty().any { it.available || it.pending }) {
@@ -81,7 +82,7 @@ internal fun GiftForm(
             Button(onClick = website, enabled = !busy) { Text(stringResource(R.string.visit_dashboard)) }
         }
         else -> available?.firstOrNull()?.let { item ->
-            if (editing == null) RecipientForm(item, repository, busy, submit)
+            if (editing == null) RecipientForm(draft, item, repository, busy, submit)
         }
     }
     if (sent.isNotEmpty()) Text(stringResource(R.string.gift_sent), style = MaterialTheme.typography.titleMedium)
@@ -93,8 +94,8 @@ internal fun GiftForm(
         } else {
             Detail(stringResource(R.string.gift_pending))
             if (editing == item && allowed == true) {
-                RecipientForm(item, repository, busy, submit)
-                TextButton(onClick = { editing = null }, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+                RecipientForm(draft, item, repository, busy, submit)
+                TextButton(onClick = { draft.recipients.remove(item.id); editing = null }, enabled = !busy) { Text(stringResource(R.string.cancel)) }
             } else if (item.pending) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (active) TextButton(
@@ -118,9 +119,9 @@ internal fun GiftForm(
 }
 
 @Composable
-private fun RecipientForm(item: Voucher, repository: OverviewRepository, busy: Boolean, submit: Submit) {
+private fun RecipientForm(draft: AssetDraft, item: Voucher, repository: OverviewRepository, busy: Boolean, submit: Submit) {
     val resources = LocalResources.current
-    var email by remember(item.id) { mutableStateOf("") }
+    var email by remember(draft, item.id) { draft.recipients.getOrPut(item.id) { mutableStateOf("") } }
     val valid = validRecipient(email)
     OutlinedTextField(
         value = email, onValueChange = { email = it }, singleLine = true, enabled = !busy,

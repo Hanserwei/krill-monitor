@@ -20,6 +20,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,7 +33,9 @@ import com.hanserwei.krill_monitor.core.designsystem.KrillListItem
 import com.hanserwei.krill_monitor.core.designsystem.KrillSection
 import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.delay
 
 internal sealed interface AssetSheet {
     data object Redeem : AssetSheet
@@ -41,9 +45,16 @@ internal sealed interface AssetSheet {
 
 @Composable
 internal fun AssetTools(state: OverviewState, open: (AssetSheet) -> Unit) {
-    val now = Instant.now()
-    val (active, history) = state.cards.data.orEmpty().partition { it.available(now) }
-    val count = state.cards.data?.count { it.canUse(now) }
+    val cards = state.cards.data
+    val now by produceState(Instant.now(), cards) {
+        while (true) {
+            value = Instant.now()
+            val next = cards?.asSequence()?.mapNotNull { it.expires }?.filter { it > value }?.minOrNull() ?: break
+            delay(Duration.between(value, next).toMillis().coerceAtLeast(1L))
+        }
+    }
+    val (active, history) = remember(cards, now) { cards.orEmpty().partition { it.available(now) } }
+    val count = remember(cards, now) { cards?.count { it.canUse(now) } }
     var expanded by rememberSaveable { mutableStateOf(false) }
     KrillSection(stringResource(R.string.asset_tools)) {
         KrillListItem(

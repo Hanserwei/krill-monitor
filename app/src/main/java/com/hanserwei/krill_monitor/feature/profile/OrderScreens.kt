@@ -19,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -31,8 +33,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.model.formatUsd
@@ -54,12 +58,14 @@ internal fun OrdersScreen(repo: ShopRepository, subTab: MutableIntState, web: (W
         AdaptiveTabs(listOf(stringResource(R.string.my_orders), stringResource(R.string.my_groups), stringResource(R.string.invoice_history)), tab) { tab = it }
         when (tab) {
             0 -> Records(
+                section = "orders", key = { it.no },
                 load = repo::orders,
                 header = { WebButton(web, WebPage.Orders, stringResource(R.string.apply_invoice)) },
                 footer = { Panel { Text(stringResource(R.string.orders_total, yuan(it.totalPaid)), style = MaterialTheme.typography.titleMedium) } },
             ) { order -> OrderCard(repo, order, web, copy) }
             1 -> GroupList(repo, false, web, copy)
             else -> Records(
+                section = "invoices", key = { it.id ?: it.number ?: it.created },
                 load = repo::invoices,
                 header = { WebButton(web, WebPage.Orders, stringResource(R.string.apply_invoice)) },
             ) { invoice ->
@@ -104,12 +110,20 @@ private fun payment(method: String?) = when (method) {
     else -> method ?: "—"
 }
 
+private class OrderExpansion : ViewModel() {
+    var expanded by mutableStateOf(emptySet<String>())
+}
+
 @Composable
 private fun OrderCard(repo: ShopRepository, order: Order, web: (WebPage) -> Unit, copy: (String) -> Unit) {
-    var expanded by remember(order.no) { mutableStateOf(false) }
+    val expansion = viewModel { OrderExpansion() }
+    val expanded by remember(expansion, order.no) { computedStateOf { order.no in expansion.expanded } }
     val state = if (expanded) stringResource(R.string.expanded_state) else stringResource(R.string.collapsed_state)
     Card(
-        onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.large,
+        onClick = {
+            expansion.expanded = if (expanded) expansion.expanded - order.no else expansion.expanded + order.no
+        },
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth().semantics { stateDescription = state },
     ) {
         Column(Modifier.animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,6 +165,7 @@ internal fun GroupList(repo: ShopRepository, hall: Boolean, web: (WebPage) -> Un
         }
     }
     Records(
+        section = "groups", key = { it.code },
         load = { repo.groups(it, hall) },
         header = { WebButton(web, if (hall) WebPage.Hall else WebPage.Groups) },
     ) { group ->
@@ -177,15 +192,12 @@ internal fun GroupList(repo: ShopRepository, hall: Boolean, web: (WebPage) -> Un
             Text(stringResource(R.string.group_current, formatUsd(group.current)))
             if (group.status == "open") {
                 Note(stringResource(R.string.group_next, formatUsd(group.next)))
-                val remaining = group.remaining(now.value)
-                if (remaining != null && remaining > 0) {
-                    val time = String.format(Locale.ROOT, "%02d:%02d:%02d", remaining / 3600, remaining / 60 % 60, remaining % 60)
-                    Text(stringResource(R.string.group_time, time), color = MaterialTheme.colorScheme.primary)
-                } else if (remaining == 0L) Note(stringResource(R.string.group_ended))
+                GroupCountdown(group, now)
+                val expired by remember(group, now) { computedStateOf { group.remaining(now.value) == 0L } }
                 Note(stringResource(R.string.group_deadline, group.expires.stamp()))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ copy(group.code) }) { Text(stringResource(R.string.copy_group)) }
-                    if (remaining != 0L) WebButton(web, WebPage.join(group.code), stringResource(R.string.join_group))
+                    if (!expired) WebButton(web, WebPage.join(group.code), stringResource(R.string.join_group))
                 }
             } else if (!hall && group.settled) {
                 Load(group.code, { repo.unlocked(group) }) { amount, _ ->
@@ -193,5 +205,15 @@ internal fun GroupList(repo: ShopRepository, hall: Boolean, web: (WebPage) -> Un
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GroupCountdown(group: Group, now: State<Instant>) {
+    val remaining = group.remaining(now.value) ?: return
+    if (remaining == 0L) Note(stringResource(R.string.group_ended))
+    else {
+        val time = String.format(Locale.ROOT, "%02d:%02d:%02d", remaining / 3600, remaining / 60 % 60, remaining % 60)
+        Text(stringResource(R.string.group_time, time), color = MaterialTheme.colorScheme.primary)
     }
 }

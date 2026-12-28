@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.rememberBottomSheetState
@@ -42,36 +45,58 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.Section
+import com.hanserwei.krill_monitor.core.ui.PrivateContent
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+internal class PickerVisibility {
+    val date = mutableStateOf(false)
+    val time = mutableStateOf(false)
+}
+
+internal class FilterDraft(query: LogQuery) {
+    val from = PickerVisibility()
+    val until = PickerVisibility()
+    val preset = mutableStateOf(query.preset)
+    val start = mutableStateOf(query.range.start)
+    val end = mutableStateOf(query.range.end)
+    val model = mutableStateOf(query.model.orEmpty())
+    val token = mutableStateOf(query.tokenId?.toString().orEmpty())
+    val charge = mutableStateOf(query.charge)
+    val protocol = mutableStateOf(query.protocol)
+    val status = mutableStateOf(query.status)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LogFilterSheet(
     repository: AnalyticsRepository,
-    query: LogQuery,
+    draft: FilterDraft,
     fixedKey: Boolean,
     onDismiss: () -> Unit,
     apply: (LogQuery) -> Unit,
 ) {
-    var preset by remember { mutableStateOf(query.preset) }
-    var start by remember { mutableStateOf(query.range.start) }
-    var end by remember { mutableStateOf(query.range.end) }
-    var model by remember { mutableStateOf(query.model.orEmpty()) }
-    var token by remember { mutableStateOf(query.tokenId?.toString().orEmpty()) }
-    var charge by remember { mutableStateOf(query.charge) }
-    var protocol by remember { mutableStateOf(query.protocol) }
-    var status by remember { mutableStateOf(query.status) }
+    var preset by draft.preset
+    var start by draft.start
+    var end by draft.end
+    var model by draft.model
+    var token by draft.token
+    var charge by draft.charge
+    var protocol by draft.protocol
+    var status by draft.status
     var result by remember { mutableStateOf<Section<FilterOptions>?>(null) }
     LaunchedEffect(repository) { result = repository.options(includeKeys = !fixedKey) }
     val options = result?.data
@@ -86,100 +111,107 @@ internal fun LogFilterSheet(
         }
     }
     ModalBottomSheet(
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        modifier = Modifier.dismissOnEscape(onDismiss),
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            Text(stringResource(R.string.filter_logs), style = MaterialTheme.typography.headlineSmall)
+        PrivateContent {
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             ) {
-                Column {
-                    Text(stringResource(R.string.time_range), style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LogPreset.entries.forEach { choice ->
+                Text(stringResource(R.string.filter_logs), style = MaterialTheme.typography.headlineSmall)
+                Column(
+                    Modifier.padding(vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column {
+                        Text(stringResource(R.string.time_range), style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LogPreset.entries.forEach { choice ->
+                                FilterChip(
+                                    selected = preset == choice, onClick = { choosePeriod(choice) },
+                                    label = { Text(stringResource(choice.label)) },
+                                )
+                            }
                             FilterChip(
-                                selected = preset == choice, onClick = { choosePeriod(choice) },
-                                label = { Text(stringResource(choice.label)) },
+                                selected = preset == null, onClick = { choosePeriod(null) },
+                                label = { Text(stringResource(R.string.custom)) },
                             )
                         }
-                        FilterChip(
-                            selected = preset == null, onClick = { choosePeriod(null) },
-                            label = { Text(stringResource(R.string.custom)) },
-                        )
+                        if (preset == null) {
+                            DateTimeRow(draft.from, R.string.log_range_start, start, false) { start = it }
+                            DateTimeRow(draft.until, R.string.log_range_end, end, true) { end = it }
+                            if (reversed) Text(stringResource(R.string.range_invalid), color = MaterialTheme.colorScheme.error)
+                        }
                     }
-                    if (preset == null) {
-                        DateTimeRow(R.string.log_range_start, start, false) { start = it }
-                        DateTimeRow(R.string.log_range_end, end, true) { end = it }
-                        if (reversed) Text(stringResource(R.string.range_invalid), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-                if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                ReadIssue(stringResource(R.string.identity), result?.error)
-                val names = options?.models?.data.orEmpty()
-                MenuField(
-                    R.string.model, model, names, { it }, { model = it.orEmpty() },
-                    edit = { model = it.take(512) },
-                )
-                ReadIssue(stringResource(R.string.model), options?.models?.error)
-                if (!fixedKey) {
+                    if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    ReadIssue(stringResource(R.string.identity), result?.error)
+                    val names = options?.models?.data.orEmpty()
                     MenuField(
-                        R.string.api_key_id, token, options?.keys?.data.orEmpty(),
-                        { key -> listOfNotNull("#" + key.id, key.name).joinToString("  ") },
-                        { token = it?.id?.toString().orEmpty() },
-                        edit = { if (it.length <= 19 && it.all { c -> c in '0'..'9' }) token = it },
-                        numeric = true,
+                        R.string.model, model, names, { it }, { model = it.orEmpty() },
+                        edit = { model = it.take(512) },
                     )
-                    if (invalidKey) Text(stringResource(R.string.invalid_key_id), color = MaterialTheme.colorScheme.error)
-                    ReadIssue(stringResource(R.string.api_key), options?.keys?.error)
-                    Column {
-                        Text(stringResource(R.string.charge_source), style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            (listOf(null) + ChargeType.entries).forEach { option ->
-                                FilterChip(
-                                    selected = charge == option, onClick = { charge = option },
-                                    label = { Text(stringResource(option?.label ?: R.string.all)) },
-                                )
+                    ReadIssue(stringResource(R.string.model), options?.models?.error)
+                    if (!fixedKey) {
+                        MenuField(
+                            R.string.api_key_id, token, options?.keys?.data.orEmpty(),
+                            { key -> listOfNotNull("#" + key.id, key.name).joinToString("  ") },
+                            { token = it?.id?.toString().orEmpty() },
+                            edit = { if (it.length <= 19 && it.all { c -> c in '0'..'9' }) token = it },
+                            numeric = true,
+                        )
+                        if (invalidKey) Text(stringResource(R.string.invalid_key_id), color = MaterialTheme.colorScheme.error)
+                        ReadIssue(stringResource(R.string.api_key), options?.keys?.error)
+                        Column {
+                            Text(stringResource(R.string.charge_source), style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                (listOf(null) + ChargeType.entries).forEach { option ->
+                                    FilterChip(
+                                        selected = charge == option, onClick = { charge = option },
+                                        label = { Text(stringResource(option?.label ?: R.string.all)) },
+                                    )
+                                }
                             }
                         }
                     }
+                    MenuField(
+                        R.string.protocol, stringResource(protocol?.label ?: R.string.all), Protocol.entries,
+                        { stringResource(it.label) }, { protocol = it },
+                    )
+                    MenuField(
+                        R.string.request_status, stringResource(status?.label ?: R.string.all), StatusFilter.entries,
+                        { stringResource(it.label) }, { status = it },
+                    )
                 }
-                MenuField(
-                    R.string.protocol, stringResource(protocol?.label ?: R.string.all), Protocol.entries,
-                    { stringResource(it.label) }, { protocol = it },
-                )
-                MenuField(
-                    R.string.request_status, stringResource(status?.label ?: R.string.all), StatusFilter.entries,
-                    { stringResource(it.label) }, { status = it },
-                )
-            }
-            HorizontalDivider()
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        choosePeriod(LogPreset.Today)
-                        model = ""
-                        if (!fixedKey) token = ""
-                        charge = null
-                        protocol = null
-                        status = null
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.reset_filters)) }
-                Button(
-                    enabled = !invalidKey && !reversed,
-                    onClick = {
-                        val range = preset?.range(Instant.now()) ?: TimeRange(start, end)
-                        apply(LogQuery(range, preset, model.trim().ifEmpty { null }, token.toLongOrNull(), charge, protocol, status))
-                    },
-                    modifier = Modifier.weight(2f),
-                ) { Text(stringResource(R.string.apply_filters)) }
+                HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            choosePeriod(LogPreset.Today)
+                            model = ""
+                            if (!fixedKey) token = ""
+                            charge = null
+                            protocol = null
+                            status = null
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.reset_filters)) }
+                    Button(
+                        enabled = !invalidKey && !reversed,
+                        onClick = {
+                            val range = preset?.range(Instant.now()) ?: TimeRange(start, end)
+                            apply(LogQuery(range, preset, model.trim().ifEmpty { null }, token.toLongOrNull(), charge, protocol, status))
+                        },
+                        modifier = Modifier.weight(2f),
+                    ) { Text(stringResource(R.string.apply_filters)) }
+                }
             }
         }
     }
@@ -237,9 +269,11 @@ private fun <T> MenuField(
 }
 
 @Composable
-private fun DateTimeRow(label: Int, value: LocalDateTime, isEnd: Boolean, change: (LocalDateTime) -> Unit) {
-    var dateDialog by remember { mutableStateOf(false) }
-    var timeDialog by remember { mutableStateOf(false) }
+private fun DateTimeRow(
+    picker: PickerVisibility, label: Int, value: LocalDateTime, isEnd: Boolean, change: (LocalDateTime) -> Unit,
+) {
+    var dateDialog by picker.date
+    var timeDialog by picker.time
     FlowRow(
         Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -252,6 +286,7 @@ private fun DateTimeRow(label: Int, value: LocalDateTime, isEnd: Boolean, change
         // DatePicker encodes calendar days at UTC midnight, independent of the device zone.
         val state = rememberDatePickerState(value.toLocalDate().atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
         DatePickerDialog(
+            modifier = Modifier.dismissOnEscape { dateDialog = false },
             onDismissRequest = { dateDialog = false },
             confirmButton = {
                 TextButton(
@@ -264,11 +299,12 @@ private fun DateTimeRow(label: Int, value: LocalDateTime, isEnd: Boolean, change
                 ) { Text(stringResource(R.string.confirm_time)) }
             },
             dismissButton = { TextButton(onClick = { dateDialog = false }) { Text(stringResource(R.string.cancel)) } },
-        ) { DatePicker(state) }
+        ) { DatePicker(state, modifier = Modifier.verticalScroll(rememberScrollState())) }
     }
     if (timeDialog) {
         val state = rememberTimePickerState(value.hour, value.minute, is24Hour = true)
         TimePickerDialog(
+            modifier = Modifier.dismissOnEscape { timeDialog = false },
             onDismissRequest = { timeDialog = false },
             title = { Text(stringResource(R.string.time_range)) },
             confirmButton = {
@@ -278,6 +314,11 @@ private fun DateTimeRow(label: Int, value: LocalDateTime, isEnd: Boolean, change
                 }) { Text(stringResource(R.string.confirm_time)) }
             },
             dismissButton = { TextButton(onClick = { timeDialog = false }) { Text(stringResource(R.string.cancel)) } },
-        ) { TimePicker(state) }
+        ) {
+            val height = LocalWindowInfo.current.containerDpSize.height
+            if (height < 480.dp * LocalDensity.current.fontScale) {
+                TimeInput(state, Modifier.verticalScroll(rememberScrollState()))
+            } else TimePicker(state)
+        }
     }
 }

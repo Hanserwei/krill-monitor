@@ -55,7 +55,7 @@ class IssuanceTest {
     }
 
     private fun TestServices.vault(device: Device = Device(), copy: (CharArray) -> Unit = { error("no copy") }) =
-        LocalKeyVault(dir, sessions, device, copy).apply { start() }
+        LocalKeyVault({ dir }, sessions, device, copy).apply { start() }
 
     @Test
     fun createAndRotateAreSentOnceEvenOnTimeout503OrInconsistentResponses() = runTest {

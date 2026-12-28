@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -23,15 +23,13 @@ import androidx.compose.material.icons.rounded.DonutSmall
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
 import com.hanserwei.krill_monitor.core.designsystem.Metric
@@ -50,17 +50,20 @@ import com.hanserwei.krill_monitor.core.model.Section
 import com.hanserwei.krill_monitor.core.model.count
 import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.model.percent
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.LocalPageInsets
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.ResponsiveChoices
+import com.hanserwei.krill_monitor.core.ui.rowKeys
 import java.math.BigDecimal
 import java.time.Instant
 
 /** Retain the selected chart and scroll position while inspecting its logs. */
-internal class UsageState {
-    val list = LazyListState()
+internal class UsageState(initial: UsagePeriod) : ViewModel() {
     var selection by mutableIntStateOf(-1)
-    var metric by mutableStateOf(TrendMetric.Cost)
     var report by mutableStateOf<Section<UsageReport>?>(null)
-    var window by mutableStateOf(newWindow(UsagePeriod.Days7))
+    var window by mutableStateOf(newWindow(initial))
         private set
     var generation by mutableIntStateOf(0)
         private set
@@ -76,18 +79,26 @@ internal class UsageState {
 }
 
 @Composable
-internal fun UsageScreen(repository: AnalyticsRepository, state: UsageState, onLogs: (LogQuery) -> Unit) {
+internal fun UsageScreen(
+    repository: AnalyticsRepository, state: UsageState, selectedPeriod: MutableState<UsagePeriod>,
+    metric: MutableState<TrendMetric>, onLogs: (LogQuery) -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
     val window = state.window
     val period = window.period
     val response = state.report
     val report = response?.data
     val models = report?.models?.data.orEmpty()
+    val plans = report?.plans?.data.orEmpty()
+    val modelKeys = remember(models) { models.rowKeys { it.name } }
+    val planKeys = remember(plans) { plans.rowKeys { it.id ?: it.name } }
     val total = remember(models, report?.stats?.data?.total) {
         report?.stats?.data?.total?.toBigDecimal() ?: if (models.all { it.requests != null }) {
             models.sumOf { requireNotNull(it.requests).toBigDecimal() }
         } else null
     }
-    val refresh = { state.load(period) }
+    val refresh = { if (response != null) state.load(period) }
+    BindAction(PageAction.Refresh, perform = refresh)
     LaunchedEffect(state.generation) {
         if (response == null) {
             val result = repository.usage(window)
@@ -97,22 +108,19 @@ internal fun UsageScreen(repository: AnalyticsRepository, state: UsageState, onL
 
     PullToRefreshBox(
         isRefreshing = response == null && state.generation > 0,
-        onRefresh = { if (response != null) refresh() },
+        onRefresh = refresh,
         modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(
-            state = state.list, modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            state = rememberLazyListState(), modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+            contentPadding = LocalPageInsets.current + PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
+            item(key = "filters", contentType = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        UsagePeriod.entries.forEachIndexed { index, choice ->
-                            SegmentedButton(
-                                selected = choice == period,
-                                onClick = { if (choice != period) state.load(choice) },
-                                shape = SegmentedButtonDefaults.itemShape(index, UsagePeriod.entries.size),
-                            ) { Text(stringResource(choice.label)) }
+                    ResponsiveChoices(UsagePeriod.entries, period, { stringResource(it.label) }) { choice ->
+                        if (choice != period) {
+                            selectedPeriod.value = choice
+                            state.load(choice)
                         }
                     }
                     Text(
@@ -130,34 +138,36 @@ internal fun UsageScreen(repository: AnalyticsRepository, state: UsageState, onL
             }
             if (report != null) {
                 val stats = report.stats.data
-                item { UsageMetrics(stats, report.charges.data) { onLogs(LogQuery(window.range)) } }
-                if (stats != null) item { TrendCard(stats.trend, state, onLogs) }
+                item(key = "metrics", contentType = "metrics") { UsageMetrics(stats, report.charges.data, fontScale) { onLogs(LogQuery(window.range)) } }
+                if (stats != null) item(key = "trend", contentType = "trend") { TrendCard(stats.trend, state, metric, onLogs) }
 
-                item { SectionHeading(R.string.model_usage, report.models, R.string.no_models, refresh) }
-                itemsIndexed(models) { index, model ->
+                item(key = "models", contentType = "models") { SectionHeading(R.string.model_usage, report.models, R.string.no_models, refresh) }
+                itemsIndexed(models, key = { i, _ -> "model/" + modelKeys[i] }, contentType = { _, _ -> "model" }) { index, model ->
                     ModelCard(index + 1, model, ratio(model.requests?.toBigDecimal(), total)) {
                         model.name?.let { onLogs(window.modelLogs(it)) }
                     }
                 }
-                item { SectionHeading(R.string.plan_usage, report.plans, R.string.no_subscription, refresh) }
-                items(report.plans.data.orEmpty()) { PlanCard(it) }
+                item(key = "plans", contentType = "plans") { SectionHeading(R.string.plan_usage, report.plans, R.string.no_subscription, refresh) }
+                itemsIndexed(plans, key = { i, _ -> "plan/" + planKeys[i] }, contentType = { _, _ -> "plan" }) { _, plan ->
+                    PlanCard(plan)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun UsageMetrics(stats: UsageStats?, split: Charges?, onLogs: () -> Unit) {
+private fun UsageMetrics(stats: UsageStats?, split: Charges?, fontScale: Float, onLogs: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val semantic = LocalKrillColors.current
     fun amount(value: BigDecimal?) = formatUsd(value, AmountPrecision.Usage)
-    MetricGrid { index, cell ->
+    MetricGrid(fontScale) { index, cell ->
         when (index) {
             0 -> Metric(
                 cell, Icons.AutoMirrored.Rounded.ReceiptLong, stringResource(R.string.request_spend),
                 amount(stats?.cost), colors.primaryContainer, colors.onPrimaryContainer, onLogs,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.request_logs), style = MaterialTheme.typography.labelLarge)
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp))
                 }

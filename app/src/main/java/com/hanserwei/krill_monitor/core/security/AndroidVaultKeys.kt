@@ -22,7 +22,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 private const val VAULT_ALIAS = "krill.vault.v1"
 
 internal fun Activity.createVault(sessions: SessionStore) =
-    LocalKeyVault(noBackupFilesDir, sessions, AndroidVaultKeys(this)) { chars ->
+    LocalKeyVault({ noBackupFilesDir }, sessions, AndroidVaultKeys(this)) { chars ->
         val clip = ClipData.newPlainText("Krill", CharBuffer.wrap(chars))
         clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)

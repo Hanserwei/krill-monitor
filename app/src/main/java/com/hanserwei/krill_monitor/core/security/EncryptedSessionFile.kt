@@ -49,11 +49,11 @@ internal fun File.replaceCiphertext(data: ByteArray) {
 }
 
 internal class EncryptedSessionFile(
-    filesDir: File,
+    filesDir: () -> File,
     private val key: () -> SecretKey = ::sessionKey,
     private val destroyKey: () -> Unit = { androidKeyStore().deleteEntry(SESSION_ALIAS) },
 ) : SessionPersistence {
-    private val file = File(filesDir, "$SESSION_DIR/jwt.bin")
+    private val file by lazy { File(filesDir(), "$SESSION_DIR/jwt.bin") }
 
     override fun write(token: String) {
         val plain = token.encodeToByteArray()

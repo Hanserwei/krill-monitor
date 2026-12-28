@@ -12,7 +12,6 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -26,16 +25,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
 import com.hanserwei.krill_monitor.core.network.LineResult
 import com.hanserwei.krill_monitor.core.network.RelayLine
+import com.hanserwei.krill_monitor.core.ui.ActionIcon
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.PageColumn
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-internal class LineTestState {
+internal class LineTestState : ViewModel() {
     val results = mutableStateMapOf<RelayLine, LineResult>()
     var running by mutableStateOf(false)
         private set
@@ -65,15 +68,16 @@ internal val RelayLine.label get() = when (this) {
 internal fun LineScreen(
     repository: StatusRepository,
     state: LineTestState,
-    scope: CoroutineScope,
     copy: (String) -> Unit,
 ) {
     val saved by repository.fastestLine.collectAsStateWithLifecycle(null)
     val best = state.recommendation
+    val measure: () -> Unit = { state.viewModelScope.launch { state.start(repository) } }
+    BindAction(PageAction.Refresh, perform = measure)
     PageColumn {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
-                onClick = { scope.launch { state.start(repository) } },
+                onClick = measure,
                 enabled = !state.running, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes(),
             ) {
                 Icon(Icons.Rounded.Speed, null, Modifier.padding(end = 8.dp))
@@ -107,9 +111,10 @@ internal fun LineScreen(
                                 Text(stringResource(line.label), style = MaterialTheme.typography.titleMedium)
                                 Text(line.origin, style = MaterialTheme.typography.bodyMedium)
                             }
-                            IconButton(onClick = { copy(line.origin) }) {
-                                Icon(Icons.Rounded.ContentCopy, stringResource(R.string.copy_url, stringResource(line.label)))
-                            }
+                            ActionIcon(
+                                Icons.Rounded.ContentCopy, stringResource(R.string.copy_url, stringResource(line.label)),
+                                onClick = { copy(line.origin) },
+                            )
                         }
                         when {
                             result != null -> LineMetrics(result)

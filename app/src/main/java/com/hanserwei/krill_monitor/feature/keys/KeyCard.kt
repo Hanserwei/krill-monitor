@@ -25,7 +25,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,9 +43,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hanserwei.krill_monitor.R
-import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
+import com.hanserwei.krill_monitor.core.designsystem.KrillSemanticColors
 import com.hanserwei.krill_monitor.core.model.KrillTime
 import com.hanserwei.krill_monitor.core.model.count
+import com.hanserwei.krill_monitor.core.ui.ActionIcon
 import com.hanserwei.krill_monitor.feature.analytics.formatRequestCost
 
 internal enum class KeyAction(val label: Int, val icon: ImageVector) {
@@ -103,10 +103,10 @@ private fun Stat(label: Int, value: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun KeyCard(
     item: ApiKey, usage: KeyUsage?, local: CopyStatus, enabled: Boolean, editable: Boolean,
-    canRotate: Boolean, onOpen: () -> Unit, onAction: (KeyAction) -> Unit,
+    semantic: KrillSemanticColors, canRotate: Boolean, onOpen: () -> Unit, onAction: (KeyAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val semantic = LocalKrillColors.current
+    val lastUsed = remember(item.lastUsed) { item.lastUsed?.let(KrillTime::format) }
     Surface(
         modifier = Modifier.fillMaxWidth(), onClick = onOpen, enabled = enabled,
         shape = MaterialTheme.shapes.largeIncreased, color = colors.surfaceContainerLow,
@@ -144,7 +144,7 @@ internal fun KeyCard(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Stat(R.string.cost, formatRequestCost(usage?.cost), Modifier.padding(end = 10.dp))
+                Stat(R.string.cost, remember(usage?.cost) { formatRequestCost(usage?.cost) }, Modifier.padding(end = 10.dp))
                 Stat(R.string.requests, count(usage?.requests), Modifier.padding(end = 10.dp))
                 Stat(R.string.tokens, count(usage?.tokens))
             }
@@ -167,7 +167,7 @@ internal fun KeyCard(
                 }
             }
             Text(
-                stringResource(R.string.key_last_used, item.lastUsed?.let(KrillTime::format) ?: stringResource(R.string.key_never)),
+                stringResource(R.string.key_last_used, lastUsed ?: stringResource(R.string.key_never)),
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -193,9 +193,10 @@ private fun KeyMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, enabled = enabled) {
-            Icon(Icons.Rounded.MoreVert, stringResource(R.string.key_more, item.name ?: "#${item.id}"))
-        }
+        ActionIcon(
+            Icons.Rounded.MoreVert, stringResource(R.string.key_more, item.name ?: "#" + item.id),
+            onClick = { open = true }, enabled = enabled,
+        )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             KeyAction.entries.forEach { action ->
                 val allowed = when (action) {

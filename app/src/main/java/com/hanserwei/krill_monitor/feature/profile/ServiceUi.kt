@@ -11,11 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,12 +53,19 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.model.KrillTime
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.LocalPageInsets
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.ScrollPosition
 import com.hanserwei.krill_monitor.core.ui.WebPage
+import com.hanserwei.krill_monitor.core.ui.rowKeys
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -97,7 +105,7 @@ internal fun <T> Choice(label: String, selected: T, options: List<T>, name: @Com
     Box {
         OutlinedButton(
             onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            shape = MaterialTheme.shapes.medium, contentPadding = LocalPageInsets.current + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelMedium)
@@ -205,45 +213,63 @@ internal fun <T> Load(
     }
 }
 
+private class RecordPage : ViewModel() {
+    var number by mutableIntStateOf(1)
+        private set
+    var position = ScrollPosition()
+        private set
+
+    fun move(delta: Int) {
+        position = ScrollPosition()
+        number += delta
+    }
+}
+
 @Composable
 internal fun <T> Records(
+    section: String,
+    key: (T) -> Any?,
     load: suspend (Int) -> KrillResult<Page<T>>,
     header: @Composable () -> Unit = {},
     footer: @Composable (Page<T>) -> Unit = {},
     row: @Composable (T) -> Unit,
 ) {
-    var page by remember { mutableIntStateOf(1) }
+    val paging = viewModel(key = section) { RecordPage() }
+    val page = paging.number
     var refresh by remember { mutableIntStateOf(0) }
     var response by remember(page, refresh) { mutableStateOf<KrillResult<Page<T>>?>(null) }
     LaunchedEffect(page, refresh) { response = load(page) }
     val data = (response as? KrillResult.Success)?.value
+    BindAction(PageAction.Refresh) { if (response != null) refresh++ }
+    val keys = remember(data, key) { data?.items.orEmpty().rowKeys(key) }
     PullToRefreshBox(
         isRefreshing = response == null && refresh > 0, onRefresh = { if (response != null) refresh++ },
         modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter,
     ) {
         key(page, refresh) {
             LazyColumn(
-                Modifier.widthIn(max = 680.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(), state = paging.position.list(data != null),
+                contentPadding = LocalPageInsets.current + PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item { header() }
-                if (response == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                item(key = "header", contentType = "header") { header() }
+                if (response == null) item(key = "progress", contentType = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 (response as? KrillResult.Failure)?.let { failure ->
-                    item {
+                    item(key = "error", contentType = "error") {
                         ReadIssue(stringResource(R.string.service_data), failure.error)
                         TextButton({ refresh++ }) { Text(stringResource(R.string.retry)) }
                     }
                 }
                 if (data != null) {
-                    if (data.items.isEmpty()) item { Panel { Note(stringResource(R.string.no_records)) } }
-                    items(data.items) { row(it) }
-                    item { footer(data) }
+                    if (data.items.isEmpty()) item(key = "empty", contentType = "empty") { Panel { Note(stringResource(R.string.no_records)) } }
+                    itemsIndexed(data.items, key = { i, _ -> keys[i] }, contentType = { _, _ -> "record" }) { _, it -> row(it) }
+                    item(key = "footer", contentType = "footer") { footer(data) }
                 }
-                if (page > 1 || data?.more == true) item {
+                if (page > 1 || data?.more == true) item(key = "pagination", contentType = "pagination") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton({ page-- }, enabled = page > 1) { Text(stringResource(R.string.profile_previous)) }
+                        TextButton({ paging.move(-1) }, enabled = page > 1) { Text(stringResource(R.string.profile_previous)) }
                         Text(stringResource(R.string.page_number, page), Modifier.align(Alignment.CenterVertically))
-                        TextButton({ page++ }, enabled = data?.more == true) { Text(stringResource(R.string.profile_next)) }
+                        TextButton({ paging.move(1) }, enabled = data?.more == true) { Text(stringResource(R.string.profile_next)) }
                     }
                 }
             }

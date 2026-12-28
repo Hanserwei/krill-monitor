@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Notifications
@@ -27,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -42,10 +46,16 @@ import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.model.KrillTime
+import com.hanserwei.krill_monitor.core.ui.BindAction
 import com.hanserwei.krill_monitor.core.ui.EmptyState
+import com.hanserwei.krill_monitor.core.ui.LocalPageInsets
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.rowKeys
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun AnnouncementsScreen(repository: AnnouncementRepository, copy: (String) -> Unit, website: () -> Unit) {
@@ -76,25 +86,30 @@ internal fun AnnouncementsScreen(repository: AnnouncementRepository, copy: (Stri
         }
     }
     LaunchedEffect(repository) { load(false) }
+    val notices = entries.orEmpty()
+    val keys = remember(notices) { notices.rowKeys { it.updated.toString() + "/" + it.title } }
     val reload: () -> Unit = { scope.launch { load(true) } }
+    BindAction(PageAction.Refresh, perform = reload)
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = reload, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(320.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(), contentPadding = LocalPageInsets.current + PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (error != null) item {
+            if (error != null) item(key = "error", span = { GridItemSpan(maxLineSpan) }, contentType = "error") {
                 Column {
                     ReadIssue(stringResource(R.string.announcements), error, entries != null)
                     TextButton(onClick = reload) { Text(stringResource(R.string.retry)) }
                     TextButton(onClick = website) { Text(stringResource(R.string.read_on_site)) }
                 }
             }
-            if (saveFailed) item { Text(stringResource(R.string.read_save_error)) }
-            if (entries?.isEmpty() == true) item {
+            if (saveFailed) item(key = "readError", span = { GridItemSpan(maxLineSpan) }, contentType = "readError") { Text(stringResource(R.string.read_save_error)) }
+            if (entries?.isEmpty() == true) item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
                 EmptyState(Icons.Outlined.Notifications, stringResource(R.string.no_notices), stringResource(R.string.pull_hint))
             }
-            items(entries.orEmpty()) { AnnouncementCard(it, copy, website) }
+            itemsIndexed(notices, key = { i, _ -> keys[i] }, contentType = { _, _ -> "notice" }) { _, notice ->
+                AnnouncementCard(notice, copy, website)
+            }
         }
     }
 }
@@ -129,8 +144,11 @@ private fun AnnouncementCard(item: Announcement, copy: (String) -> Unit, website
                     style = MaterialTheme.typography.bodySmall)
             }
             Text(item.title ?: "—", style = MaterialTheme.typography.titleLarge)
-            val rich = remember(item.html, colors.primary) {
-                AnnotatedString.fromHtml(item.html ?: "—", linkStyles = TextLinkStyles(SpanStyle(color = colors.primary)))
+            val primary = colors.primary
+            val rich by produceState(AnnotatedString("…"), item.html, primary) {
+                value = withContext(Dispatchers.Default) {
+                    AnnotatedString.fromHtml(item.html ?: "—", linkStyles = TextLinkStyles(SpanStyle(color = primary)))
+                }
             }
             Text(rich, style = MaterialTheme.typography.bodyMedium)
             if (item.codes.isNotEmpty()) {

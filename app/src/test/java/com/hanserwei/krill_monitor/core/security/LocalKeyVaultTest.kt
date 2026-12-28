@@ -15,6 +15,7 @@ import javax.crypto.Cipher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -71,7 +72,7 @@ class LocalKeyVaultTest {
         TestServices { respond(envelope(ME)) }.use { service ->
             val keys = TestKeys()
             var copied: CharArray? = null
-            LocalKeyVault(service.dir, service.sessions, keys) {
+            LocalKeyVault({ service.dir }, service.sessions, keys) {
                 assertArrayEquals("example".toCharArray(), it)
                 copied = it
             }.use { vault ->
@@ -104,11 +105,51 @@ class LocalKeyVaultTest {
     }
 
     @Test
+    fun directoryResolutionIsLazyAndPlatformCallbacksRunOutsideTheMonitor() = runTest {
+        TestServices { respond(envelope(ME)) }.use { service ->
+            service.account.verifyAndSignIn(service.sessions.current, JWT, false)
+            val caller = Thread.currentThread()
+            var resolved = false
+            val keys = TestKeys()
+            lateinit var vault: LocalKeyVault
+            vault = LocalKeyVault({
+                assertNotSame(caller, Thread.currentThread())
+                resolved = true
+                service.dir
+            }, service.sessions, keys) {
+                assertFalse(Thread.holdsLock(vault))
+                assertNotSame(caller, Thread.currentThread())
+            }
+            vault.use {
+                vault.start()
+                assertFalse(resolved)
+                assertEquals(ok, vault.save(7, "test".toCharArray()))
+                assertTrue(resolved)
+                assertEquals(ok, vault.copy(7))
+                val started = CompletableDeferred<Unit>()
+                val cancelled = CompletableDeferred<Boolean>()
+                keys.prompt = {
+                    suspendCancellableCoroutine { continuation ->
+                        continuation.invokeOnCancellation { cancelled.complete(Thread.holdsLock(vault)) }
+                        started.complete(Unit)
+                    }
+                }
+                val request = async { vault.view(7) }
+                started.await()
+                vault.stop()
+                assertFalse(cancelled.await())
+                request.join()
+                assertTrue(request.isCancelled)
+            }
+        }
+    }
+
+    @Test
     fun verifiedAccountsCannotReadOrRemoveEachOthersRecordsEvenAfterFileSubstitution() = runTest {
         var user = 37L
         TestServices { respond(envelope("""{"id":$user}""")) }.use { service ->
             val sessions = service.sessions
-            LocalKeyVault(service.dir, sessions, TestKeys()) { error("no copying") }.use { vault ->
+            LocalKeyVault({ service.dir }, sessions, TestKeys()) { error("no copying") }.use { vault ->
                 vault.start()
                 service.account.verifyAndSignIn(sessions.current, JWT, false)
                 vault.save(4, "first".toCharArray())
@@ -149,7 +190,7 @@ class LocalKeyVaultTest {
             val keys = TestKeys()
             val started = CompletableDeferred<Unit>()
             keys.prompt = { started.complete(Unit); awaitCancellation() }
-            LocalKeyVault(service.dir, service.sessions, keys) { error("must never copy") }.use { vault ->
+            LocalKeyVault({ service.dir }, service.sessions, keys) { error("must never copy") }.use { vault ->
                 vault.start()
                 assertEquals(ok, vault.save(19, "only-local".toCharArray()))
                 val opening = async { vault.copy(19) }

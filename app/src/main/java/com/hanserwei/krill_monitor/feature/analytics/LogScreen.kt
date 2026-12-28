@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -39,58 +40,117 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import com.hanserwei.krill_monitor.R
+import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
 import com.hanserwei.krill_monitor.core.model.AmountPrecision
 import com.hanserwei.krill_monitor.core.model.KrillTime
 import com.hanserwei.krill_monitor.core.model.Section
 import com.hanserwei.krill_monitor.core.model.count
 import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.model.percent
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.LocalPageInsets
 import com.hanserwei.krill_monitor.core.ui.OnBeijingDay
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.ScrollPosition
+import com.hanserwei.krill_monitor.core.ui.rowKeys
 import java.time.Instant
+
+internal class LogState(initial: LogQuery) : ViewModel() {
+    var query by mutableStateOf(initial)
+        private set
+    var position = ScrollPosition()
+        private set
+    var filters by mutableStateOf<FilterDraft?>(null)
+    var refresh by mutableIntStateOf(0)
+        private set
+    var page by mutableIntStateOf(1)
+        private set
+    var summary by mutableStateOf<UsageStats?>(null)
+    var expanded by mutableStateOf(false)
+    var response by mutableStateOf<Section<LogReport>?>(null)
+    var detail by mutableStateOf<LogRow?>(null)
+
+    fun goTo(number: Int) {
+        position = ScrollPosition()
+        page = number
+        detail = null
+        response = null
+    }
+
+    fun applyQuery(next: LogQuery) {
+        filters = null
+        query = next
+        summary = null
+        expanded = false
+        goTo(1)
+        refresh++
+    }
+
+    override fun onCleared() {
+        filters = null
+        detail = null
+        response = null
+        summary = null
+    }
+}
 
 @Composable
 internal fun LogScreen(
     repository: AnalyticsRepository,
-    query: LogQuery,
+    state: LogState,
     fixedTokenId: Long? = null,
     onRefresh: () -> Unit = {},
     metrics: (@Composable (UsageStats?) -> Unit)? = null,
-    onQuery: (LogQuery) -> Unit,
 ) {
+    val query = state.query
     require(fixedTokenId == null || query.tokenId == fixedTokenId)
-    // A midnight tick only updates the chip label. The page and its request stay pinned.
     var day by remember { mutableStateOf(KrillTime.day(Instant.now())) }
     OnBeijingDay { day = it }
-    var filtering by remember { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
     val apply: (LogQuery) -> Unit = {
-        filtering = false
-        val next = if (fixedTokenId == null) it else it.copy(tokenId = fixedTokenId, charge = null)
-        if (query == next) refresh++ else onQuery(next)
+        state.applyQuery(if (fixedTokenId == null) it else it.copy(tokenId = fixedTokenId, charge = null))
+    }
+    val open = { state.filters = FilterDraft(query.copy(preset = query.presetOn(day))) }
+    BindAction(PageAction.Search, perform = open)
+    BindAction(PageAction.Refresh) {
+        if (state.response != null) {
+            onRefresh()
+            apply(query.refreshed(Instant.now()))
+        }
     }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        ActiveFilters(query, query.presetOn(day), fixedTokenId != null, open = { filtering = true }, apply = apply)
-        // No page, summary or detail sheet survives a filter change. Cancel even a pending /me.
+        ActiveFilters(query, query.presetOn(day), fixedTokenId != null, open, apply)
+        val refresh = state.refresh
         key(query, refresh) {
-            var page by remember { mutableIntStateOf(1) }
-            var summary by remember { mutableStateOf<UsageStats?>(null) }
-            var expanded by remember { mutableStateOf(false) }
+            val page = state.page
+            val summary = state.summary
+            val expanded = state.expanded
             key(page) {
-                var response by remember { mutableStateOf<Section<LogReport>?>(null) }
-                var detail by remember { mutableStateOf<LogRow?>(null) }
+                val response = state.response
+                val detail = state.detail
                 var retry by remember { mutableIntStateOf(0) }
                 LaunchedEffect(retry) {
-                    response = repository.logs(query, page, summary)
-                    summary = response?.data?.summary?.data
+                    if (response == null) {
+                        val loaded = repository.logs(query, page, summary)
+                        if (refresh == state.refresh && page == state.page) {
+                            state.response = loaded
+                            state.summary = loaded.data?.summary?.data
+                        }
+                    }
                 }
                 val result = response
                 val report = result?.data
                 val logs = report?.page?.data
+                val rows = logs?.rows.orEmpty()
+                val rowKeys = remember(rows) { rows.rowKeys { it.id ?: it.traceId ?: it.time } }
+                val semantic = LocalKrillColors.current
+                val levels = stringArrayResource(R.array.effort_levels)
                 PullToRefreshBox(
                     isRefreshing = result == null && refresh > 0 && page == 1,
                     onRefresh = {
@@ -99,63 +159,65 @@ internal fun LogScreen(
                             apply(query.refreshed(Instant.now()))
                         }
                     },
-                    modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
                     LazyColumn(
-                        Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxSize(), state = state.position.list(result != null),
+                        contentPadding = LocalPageInsets.current + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        item {
+                        item(key = "range", contentType = "range") {
                             Text(
                                 stringResource(R.string.beijing_range, query.range.label()),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (result == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        if (result == null) item(key = "progress", contentType = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                         if (metrics != null) {
-                            item { metrics(summary) }
-                            item { Text(stringResource(R.string.request_logs), style = MaterialTheme.typography.titleMedium) }
+                            item(key = "metrics", contentType = "metrics") { metrics(summary) }
+                            item(key = "heading", contentType = "heading") { Text(stringResource(R.string.request_logs), style = MaterialTheme.typography.titleMedium) }
                         } else {
-                            summary?.let { stats -> item { LogSummary(stats, expanded) { expanded = !expanded } } }
+                            summary?.let { stats -> item(key = "summary", contentType = "summary") { LogSummary(stats, expanded) { state.expanded = !expanded } } }
                         }
                         if (result?.error != null || report?.page?.error != null || report?.summary?.error != null) {
-                            item {
+                            item(key = "error", contentType = "error") {
                                 Column {
                                     ReadIssue(stringResource(R.string.identity), result.error)
                                     ReadIssue(stringResource(R.string.request_logs), report?.page?.error)
                                     ReadIssue(stringResource(R.string.log_summary), report?.summary?.error)
-                                    TextButton(onClick = { response = null; retry++ }) { Text(stringResource(R.string.retry)) }
+                                    TextButton(onClick = { state.response = null; retry++ }) { Text(stringResource(R.string.retry)) }
                                 }
                             }
                         }
-                        if (logs?.total == 0L) item { Text(stringResource(R.string.no_matching_logs)) }
-                        items(logs?.rows.orEmpty()) { log -> LogCard(log) { detail = log } }
-                        if (page > 1 || logs?.hasNext == true) item {
+                        if (logs?.total == 0L) item(key = "empty", contentType = "empty") { Text(stringResource(R.string.no_matching_logs)) }
+                        itemsIndexed(rows, key = { i, _ -> rowKeys[i] }, contentType = { _, _ -> "log" }) { _, log ->
+                            LogCard(log, semantic, levels) { state.detail = log }
+                        }
+                        if (page > 1 || logs?.hasNext == true) item(key = "pagination", contentType = "pagination") {
                             FlowRow(
                                 Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 itemVerticalAlignment = Alignment.CenterVertically,
                             ) {
-                                FilledTonalButton(enabled = page > 1, onClick = { page-- }) {
+                                FilledTonalButton(enabled = page > 1, onClick = { state.goTo(page - 1) }) {
                                     Text(stringResource(R.string.previous))
                                 }
                                 Text(stringResource(R.string.page_number, page))
-                                FilledTonalButton(enabled = logs?.hasNext == true, onClick = { page++ }) {
+                                FilledTonalButton(enabled = logs?.hasNext == true, onClick = { state.goTo(page + 1) }) {
                                     Text(stringResource(R.string.next))
                                 }
                             }
                         }
                     }
                 }
-                detail?.let { LogDetailSheet(it) { detail = null } }
+                detail?.let { LogDetailSheet(it) { state.detail = null } }
             }
         }
     }
-    if (filtering) LogFilterSheet(
-        repository, query.copy(preset = query.presetOn(day)), fixedTokenId != null,
-        onDismiss = { filtering = false }, apply = apply,
-    )
+    state.filters?.let { draft ->
+        LogFilterSheet(repository, draft, fixedTokenId != null, onDismiss = { state.filters = null }, apply = apply)
+    }
 }
 
 @Composable

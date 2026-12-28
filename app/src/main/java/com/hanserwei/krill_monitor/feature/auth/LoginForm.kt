@@ -5,11 +5,18 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
 import com.hanserwei.krill_monitor.core.model.KrillError
 import com.hanserwei.krill_monitor.core.model.KrillResult
 
 /** Screen-local only. Nothing in the form belongs in a Bundle, route or SavedStateHandle. */
-internal class LoginForm(private val auth: AuthRepository) {
+internal class LoginForm(private val auth: AuthRepository) : ViewModel() {
+    override fun onCleared() {
+        input.clearText()
+        email = ""
+        challenge = null
+    }
+
     var email by mutableStateOf("")
         private set
     var method by mutableStateOf(LoginMethod.Email)

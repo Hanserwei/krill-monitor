@@ -16,8 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -58,16 +61,19 @@ internal fun TutorialScreen(
 
 @Composable
 private fun ConfigForm(catalog: Catalog, fastest: RelayLine?, copy: (String) -> Unit) {
-    var channel by remember(catalog) { mutableStateOf(catalog.keys.first()) }
+    var preferred by rememberSaveable { mutableStateOf(catalog.keys.first()) }
+    val channel = preferred.takeIf { it in catalog } ?: catalog.keys.first()
     val names = catalog.getValue(channel)
-    var model by remember(channel) { mutableStateOf(names.first()) }
-    var client by remember(channel) { mutableStateOf(channel.clients.first()) }
-    var explicit by remember(channel) { mutableStateOf<RelayLine?>(null) }
+    var chosen by rememberSaveable(channel) { mutableStateOf(names.first()) }
+    val model = chosen.takeIf { it in names } ?: names.first()
+    var selectedClient by rememberSaveable(channel) { mutableStateOf(channel.clients.first()) }
+    val client = selectedClient.takeIf { it in channel.clients } ?: channel.clients.first()
+    var explicit by rememberSaveable(channel) { mutableStateOf<RelayLine?>(null) }
     val line = explicit ?: channel.recommended(fastest)
     Panel {
-        Choice(stringResource(R.string.tutorial_channel), channel, catalog.keys.toList(), { it.title }) { channel = it }
-        Choice(stringResource(R.string.tutorial_model), model, names, { it }) { model = it }
-        Choice(stringResource(R.string.tutorial_client), client, channel.clients, { it.title }) { client = it }
+        Choice(stringResource(R.string.tutorial_channel), channel, catalog.keys.toList(), { it.title }) { preferred = it }
+        Choice(stringResource(R.string.tutorial_model), model, names, { it }) { chosen = it }
+        Choice(stringResource(R.string.tutorial_client), client, channel.clients, { it.title }) { selectedClient = it }
         Choice(stringResource(R.string.tutorial_line), line, channel.lines, { stringResource(it.label) }) { explicit = it }
         Note(when {
             explicit != null -> stringResource(R.string.manual_line)
@@ -82,7 +88,7 @@ private fun ConfigForm(catalog: Catalog, fastest: RelayLine?, copy: (String) -> 
         Text(snippet.target, style = MaterialTheme.typography.bodyMedium)
         Note(stringResource(R.string.tutorial_hint))
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
-            SelectionContainer {
+            SelectionContainer(Modifier.pointerHoverIcon(PointerIcon.Text)) {
                 Text(
                     snippet.text,
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(14.dp),

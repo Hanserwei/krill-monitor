@@ -25,13 +25,16 @@ enum class AmountPrecision(val digits: Int) {
     Balance(2), Usage(4), Request(6)
 }
 
+private val currency = ThreadLocal.withInitial { NumberFormat.getCurrencyInstance(Locale.US) }
+private val integers = ThreadLocal.withInitial { NumberFormat.getIntegerInstance(Locale.US) }
+
 fun formatUsd(value: BigDecimal?, precision: AmountPrecision = AmountPrecision.Balance): String {
     if (value == null || value.signum() < 0) return "—"
     val amount = value.setScale(precision.digits, RoundingMode.HALF_UP)
     if (precision != AmountPrecision.Balance && value.signum() > 0 && amount.signum() == 0) {
         return "<$${amount.ulp().toPlainString()}"
     }
-    return NumberFormat.getCurrencyInstance(Locale.US).apply {
+    return currency.get()!!.apply {
         maximumFractionDigits = precision.digits
         minimumFractionDigits = precision.digits
     }.format(amount)
@@ -45,4 +48,4 @@ internal fun BigDecimal.multiplierLabel(): String {
 internal fun percent(value: BigDecimal?) = value?.coerceIn(BigDecimal.ZERO, BigDecimal.ONE)
     ?.movePointRight(2)?.setScale(1, RoundingMode.HALF_UP)?.stripTrailingZeros()?.toPlainString()?.plus("%") ?: "—"
 
-internal fun count(value: Long?) = value?.let { NumberFormat.getIntegerInstance(Locale.US).format(it) } ?: "—"
+internal fun count(value: Long?) = value?.let { integers.get()!!.format(it) } ?: "—"

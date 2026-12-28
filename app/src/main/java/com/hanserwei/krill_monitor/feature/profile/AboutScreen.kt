@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -127,7 +129,7 @@ fun LicenseScreen(license: License) {
                     })
                 }
             }
-            SelectionContainer { Text(text, style = MaterialTheme.typography.bodyMedium) }
+            SelectionContainer(Modifier.pointerHoverIcon(PointerIcon.Text)) { Text(text, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.model.KrillResult
 import com.hanserwei.krill_monitor.core.ui.AdaptiveTabs
@@ -33,6 +36,39 @@ import com.hanserwei.krill_monitor.core.ui.PageColumn
 import com.hanserwei.krill_monitor.core.ui.WebPage
 import com.hanserwei.krill_monitor.feature.auth.validEmail
 import com.hanserwei.krill_monitor.feature.auth.validTotp
+
+private class AccountDraft : ViewModel() {
+    val address = mutableStateOf("")
+    val emailCode = TextFieldState()
+    val emailProof = mutableStateOf(false)
+    val proof = TextFieldState()
+    val password = TextFieldState()
+    val confirm = TextFieldState()
+    val setup = mutableStateOf<TotpSetup?>(null)
+    val totpCode = TextFieldState()
+
+    override fun onCleared() {
+        address.value = ""
+        setup.value = null
+        emailCode.clearText()
+        proof.clearText()
+        password.clearText()
+        confirm.clearText()
+        totpCode.clearText()
+    }
+}
+
+private class AlertDraft(initial: BalanceAlert) : ViewModel() {
+    val method = mutableStateOf(initial.method)
+    val amount = mutableStateOf(initial.amount)
+    val address = mutableStateOf(initial.destination)
+    val target = TextFieldState(initial.destination)
+
+    override fun onCleared() {
+        target.clearText()
+        address.value = ""
+    }
+}
 
 @Composable
 internal fun AccountScreen(repo: ProfileRepository, subTab: MutableIntState, open: (WebPage) -> Unit) {
@@ -112,8 +148,9 @@ private fun EmailForm(
     }
     if (settings == null) return
     Panel(stringResource(R.string.replace_email)) {
-        var address by remember { mutableStateOf("") }
-        val code = remember { TextFieldState() }
+        val draft = viewModel { AccountDraft() }
+        var address by draft.address
+        val code = draft.emailCode
         Field(stringResource(R.string.new_email), address, KeyboardType.Email, !action.busy) {
             if (address != it) code.clearText()
             address = it
@@ -122,15 +159,16 @@ private fun EmailForm(
             CodeRequest(repo, address, settings, action, open)
             Secret(stringResource(R.string.email_code), code, action.busy, code = true)
         }
+        val validCode by remember(code) { computedStateOf { validTotp(code.text.toString()) } }
         val done = stringResource(R.string.email_updated)
         Button(
             onClick = {
                 val proof = code.text.toString()
                 code.clearText()
-                action.run({ repo.changeEmail(info, address, proof) }) { action.show(done); reload() }
+                action.run({ repo.changeEmail(info, address, proof) }) { address = ""; action.show(done); reload() }
             },
             enabled = !action.busy && validEmail(address) && !address.trim().equals(info.email, true) &&
-                (!settings.required || validTotp(code.text.toString())),
+                (!settings.required || validCode),
         ) { Text(stringResource(R.string.confirm_email)) }
     }
 }
@@ -144,10 +182,11 @@ private fun PasswordForm(
             Note(stringResource(R.string.relay_note))
             return@Panel
         }
-        var email by remember { mutableStateOf(false) }
-        val proof = remember { TextFieldState() }
-        val password = remember { TextFieldState() }
-        val confirm = remember { TextFieldState() }
+        val draft = viewModel { AccountDraft() }
+        var email by draft.emailProof
+        val proof = draft.proof
+        val password = draft.password
+        val confirm = draft.confirm
         if (settings?.required == true && info.email != null) {
             Choice(stringResource(R.string.proof_method), email, listOf(false, true), { if (it) stringResource(R.string.email_code) else stringResource(R.string.old_password) }) {
                 if (!action.busy) { email = it; proof.clearText() }
@@ -157,12 +196,19 @@ private fun PasswordForm(
         Secret(if (email) stringResource(R.string.email_code) else stringResource(R.string.old_password), proof, action.busy, email)
         Secret(stringResource(R.string.new_password), password, action.busy)
         Secret(stringResource(R.string.confirm_password), confirm, action.busy)
-        val match = password.text.contentEquals(confirm.text)
-        if (!match && confirm.text.isNotEmpty()) Note(stringResource(R.string.password_mismatch))
+        val mismatch by remember(password, confirm) {
+            computedStateOf { confirm.text.isNotEmpty() && !password.text.contentEquals(confirm.text) }
+        }
+        val canSubmit by remember(password, proof, confirm, email) {
+            computedStateOf {
+                password.text.length >= 6 && password.text.contentEquals(confirm.text) &&
+                    proof.text.isNotBlank() && (!email || validTotp(proof.text.toString()))
+            }
+        }
+        if (mismatch) Note(stringResource(R.string.password_mismatch))
         val done = stringResource(R.string.password_changed)
         Button(
-            enabled = !action.busy && password.text.length >= 6 && match && proof.text.isNotBlank() &&
-                (!email || validTotp(proof.text.toString())),
+            enabled = !action.busy && canSubmit,
             onClick = {
                 val old = proof.text.toString()
                 val fresh = password.text.toString()
@@ -178,7 +224,8 @@ private fun PasswordForm(
 @Composable
 private fun TotpForm(repo: ProfileRepository, enabled: Boolean?, action: Submission, reload: () -> Unit) {
     Panel(stringResource(R.string.totp_header)) {
-        var setup by remember { mutableStateOf<TotpSetup?>(null) }
+        val draft = viewModel { AccountDraft() }
+        var setup by draft.setup
         val pending = setup
         when {
             enabled == null -> Note(stringResource(R.string.totp_unavailable))
@@ -190,21 +237,22 @@ private fun TotpForm(repo: ProfileRepository, enabled: Boolean?, action: Submiss
                 }
             }
             else -> {
-                val code = remember { TextFieldState() }
+                val code = draft.totpCode
                 Note(stringResource(R.string.totp_manual))
                 Text(pending.secret, fontFamily = FontFamily.Monospace)
                 Secret(stringResource(R.string.totp_code), code, action.busy, code = true)
+                val canSubmit by remember(code) { computedStateOf { validTotp(code.text.toString()) } }
                 val done = stringResource(R.string.totp_active)
                 FlowRow {
                     Button(
-                        enabled = !action.busy && validTotp(code.text.toString()),
+                        enabled = !action.busy && canSubmit,
                         onClick = {
                             val value = code.text.toString()
                             code.clearText()
                             action.run({ repo.enableTotp(value) }) { setup = null; action.show(done); reload() }
                         },
                     ) { Text(stringResource(R.string.enable_totp)) }
-                    TextButton({ setup = null }, enabled = !action.busy) { Text(stringResource(R.string.cancel)) }
+                    TextButton({ code.clearText(); setup = null }, enabled = !action.busy) { Text(stringResource(R.string.cancel)) }
                 }
             }
         }
@@ -213,10 +261,11 @@ private fun TotpForm(repo: ProfileRepository, enabled: Boolean?, action: Submiss
 
 @Composable
 private fun AlertForm(repo: ProfileRepository, initial: BalanceAlert, action: Submission, reload: () -> Unit) {
-    var method by remember { mutableStateOf(initial.method) }
-    var amount by remember { mutableStateOf(initial.amount) }
-    var address by remember { mutableStateOf(initial.destination) }
-    val target = remember { TextFieldState(initial.destination) }
+    val draft = viewModel { AlertDraft(initial) }
+    var method by draft.method
+    var amount by draft.amount
+    var address by draft.address
+    val target = draft.target
     Panel(stringResource(R.string.profile_alerts)) {
         Note(stringResource(R.string.alert_hint))
         if (initial.paused) Note(stringResource(R.string.alert_paused))
@@ -245,11 +294,12 @@ private fun AlertForm(repo: ProfileRepository, initial: BalanceAlert, action: Su
                 Note(stringResource(R.string.webhook_https))
             }
         }
-        val value = BalanceAlert(method, amount, if (method == AlertMethod.Email) address else target.text.toString())
+        fun value() = BalanceAlert(method, amount, if (method == AlertMethod.Email) address else target.text.toString())
+        val canSubmit by remember(target) { computedStateOf { value().valid() } }
         val done = stringResource(R.string.alert_saved)
         Button(
-            onClick = { action.run({ repo.saveAlert(value) }) { action.show(done); reload() } },
-            enabled = !action.busy && value.valid(),
+            onClick = { action.run({ repo.saveAlert(value()) }) { action.show(done); reload() } },
+            enabled = !action.busy && canSubmit,
         ) { Text(stringResource(R.string.profile_save)) }
     }
 }

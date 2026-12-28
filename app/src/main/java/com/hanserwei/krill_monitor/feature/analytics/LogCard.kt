@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
@@ -18,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringArrayResource
@@ -25,9 +28,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hanserwei.krill_monitor.R
-import com.hanserwei.krill_monitor.core.designsystem.LocalKrillColors
+import com.hanserwei.krill_monitor.core.designsystem.KrillSemanticColors
 import com.hanserwei.krill_monitor.core.model.KrillTime
 import com.hanserwei.krill_monitor.core.model.count
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 
 @Composable
 private fun methodLabel(code: Long?): String {
@@ -42,7 +46,7 @@ private fun durationLabel(ms: Long?) = if (ms != null) stringResource(R.string.d
 private fun LogRow.speed() = (if (tps?.approximate == true) "≈" else "") + formatRate(tps?.value)
 
 @Composable
-private fun LogHeadline(row: LogRow) {
+private fun LogHeadline(row: LogRow, levels: Array<String>) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         FlowRow(
@@ -51,7 +55,6 @@ private fun LogHeadline(row: LogRow) {
         ) {
             Text(row.model ?: "—", style = MaterialTheme.typography.titleMedium)
             row.effort?.let { code ->
-                val levels = stringArrayResource(R.array.effort_levels)
                 Badge(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer) {
                     Text(if (code in 0L until levels.size.toLong()) levels[code.toInt()] else "#$code")
                 }
@@ -62,9 +65,9 @@ private fun LogHeadline(row: LogRow) {
 }
 
 @Composable
-internal fun LogCard(row: LogRow, open: () -> Unit) {
+internal fun LogCard(row: LogRow, semantic: KrillSemanticColors, levels: Array<String>, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val semantic = LocalKrillColors.current
+    val timestamp = remember(row.time) { row.time?.let { displayTime.format(beijingTime(it)) } }
     val statusColor = when (row.status) {
         in 200L..299L -> semantic.success
         in 100L..199L, in 300L..399L -> semantic.warning
@@ -76,12 +79,12 @@ internal fun LogCard(row: LogRow, open: () -> Unit) {
         shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            LogHeadline(row)
+            LogHeadline(row, levels)
             FlowRow(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(row.time?.let { displayTime.format(beijingTime(it)) } ?: "—",
+                Text(timestamp ?: "—",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Text(row.channel ?: "—", style = MaterialTheme.typography.bodySmall)
                 Text(methodLabel(row.method), style = MaterialTheme.typography.bodySmall)
@@ -93,20 +96,16 @@ internal fun LogCard(row: LogRow, open: () -> Unit) {
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf(
-                    R.string.token_input to row.tokens.input,
-                    R.string.token_output to row.tokens.output,
-                    R.string.token_read to row.tokens.read,
-                ).forEach { (label, amount) ->
-                    Text(stringResource(label) + " " + count(amount), style = MaterialTheme.typography.bodyMedium)
-                }
+                val style = MaterialTheme.typography.bodyMedium
+                Text(stringResource(R.string.token_input) + " " + count(row.tokens.input), style = style)
+                Text(stringResource(R.string.token_output) + " " + count(row.tokens.output), style = style)
+                Text(stringResource(R.string.token_read) + " " + count(row.tokens.read), style = style)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf(
-                    stringResource(R.string.log_ttft, durationLabel(row.ttft)),
-                    stringResource(R.string.log_duration, durationLabel(row.duration)),
-                    stringResource(R.string.log_tps, row.speed()),
-                ).forEach { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                val style = MaterialTheme.typography.bodySmall
+                Text(stringResource(R.string.log_ttft, durationLabel(row.ttft)), color = colors.onSurfaceVariant, style = style)
+                Text(stringResource(R.string.log_duration, durationLabel(row.duration)), color = colors.onSurfaceVariant, style = style)
+                Text(stringResource(R.string.log_tps, row.speed()), color = colors.onSurfaceVariant, style = style)
             }
         }
     }
@@ -135,6 +134,8 @@ internal fun TokenBreakdown(tokens: TokenCounts) {
 @Composable
 internal fun LogDetailSheet(row: LogRow, onDismiss: () -> Unit) {
     ModalBottomSheet(
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        modifier = Modifier.dismissOnEscape(onDismiss),
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -145,7 +146,7 @@ internal fun LogDetailSheet(row: LogRow, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(stringResource(R.string.log_details), style = MaterialTheme.typography.headlineSmall)
-            LogHeadline(row)
+            LogHeadline(row, stringArrayResource(R.array.effort_levels))
             row.id?.let { Field(R.string.request_id, it.toString()) }
             Field(R.string.request_time, row.time?.let(KrillTime::format))
             Field(R.string.channel, row.channel)

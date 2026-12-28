@@ -27,6 +27,17 @@ class AnnouncementTest {
     @get:Rule val temp = TemporaryFolder()
 
     @Test
+    fun oversizedHtmlIsSkippedWithoutTruncatingAnOfferOrLosingOtherItems() {
+        val large = "x".repeat(65_537)
+        val items = announcements(Json.parseToJsonElement(
+            """{"items":[{"content":"$large"},{"content":"<b>short</b>"}]}""",
+        ))
+        assertNull(items.first().html)
+        assertTrue(items.first().hasMedia)
+        assertEquals("<b>short</b>", items.last().html)
+    }
+
+    @Test
     fun couponsPreserveCaseAcrossRichTextAndIgnoreUnrelatedProductNames() {
         val content = """<p>优惠码：<strong>AbC-12</strong>，优惠码：abc-12</p>
             <p>折扣码<br><code>Gift_26</code>，月卡用 plan-new 77 折</p>

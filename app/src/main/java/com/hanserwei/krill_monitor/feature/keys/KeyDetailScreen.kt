@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,8 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.Metric
 import com.hanserwei.krill_monitor.core.designsystem.MetricGrid
@@ -45,9 +51,11 @@ import com.hanserwei.krill_monitor.core.model.count
 import com.hanserwei.krill_monitor.core.model.formatUsd
 import com.hanserwei.krill_monitor.core.model.percent
 import com.hanserwei.krill_monitor.core.ui.ReadIssue
+import com.hanserwei.krill_monitor.core.ui.dismissOnEscape
 import com.hanserwei.krill_monitor.feature.analytics.AnalyticsRepository
 import com.hanserwei.krill_monitor.feature.analytics.LogQuery
 import com.hanserwei.krill_monitor.feature.analytics.LogScreen
+import com.hanserwei.krill_monitor.feature.analytics.LogState
 import com.hanserwei.krill_monitor.feature.analytics.UsageStats
 import com.hanserwei.krill_monitor.feature.analytics.formatRate
 import com.hanserwei.krill_monitor.feature.analytics.formatRequestCost
@@ -56,32 +64,41 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 
+private class DailyState : ViewModel() {
+    var lastRefresh = 0
+    val expanded = mutableStateOf(false)
+}
+
 @Composable
 internal fun KeyDetailScreen(
     id: Long, repository: KeysRepository, analytics: AnalyticsRepository, refresh: Int,
 ) {
-    var query by remember(id) { mutableStateOf(LogQuery.keyDetail(id, Instant.now())) }
+    val fontScale = LocalDensity.current.fontScale
+    val state = viewModel { LogState(LogQuery.keyDetail(id, Instant.now())) }
+    val history = viewModel { DailyState() }
     var pull by remember { mutableIntStateOf(0) }
     var daily by remember(refresh, pull) { mutableStateOf<Section<List<SubscriptionDay>>?>(null) }
     LaunchedEffect(refresh, pull) { daily = Section<List<SubscriptionDay>>().merge(repository.dailyConsumption()) }
-    key(refresh) {
-        val pinned = remember(query) { query.refreshed(Instant.now()) }
-        LogScreen(
-            analytics, pinned, fixedTokenId = id, onRefresh = { pull++ },
-            metrics = { stats -> KeyMetrics(stats, daily) },
-            onQuery = { query = it },
-        )
+    SideEffect(refresh) {
+        if (refresh != history.lastRefresh) {
+            history.lastRefresh = refresh
+            state.applyQuery(state.query.refreshed(Instant.now()))
+        }
     }
+    LogScreen(
+        analytics, state, fixedTokenId = id, onRefresh = { pull++ },
+        metrics = { stats -> KeyMetrics(stats, daily, fontScale) },
+    )
 }
 
 @Composable
-private fun KeyMetrics(stats: UsageStats?, daily: Section<List<SubscriptionDay>>?) {
+private fun KeyMetrics(stats: UsageStats?, daily: Section<List<SubscriptionDay>>?, fontScale: Float) {
     val colors = MaterialTheme.colorScheme
     val days = remember(daily) { daily?.data.orEmpty().groupBy { it.date }.toList() }
     val latest = days.firstOrNull()
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by viewModel { DailyState() }.expanded
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MetricGrid { index, cell ->
+        MetricGrid(fontScale) { index, cell ->
             when (index) {
                 0 -> Metric(
                     cell, Icons.Rounded.QueryStats, stringResource(R.string.total_requests), count(stats?.total),
@@ -118,7 +135,7 @@ private fun KeyMetrics(stats: UsageStats?, daily: Section<List<SubscriptionDay>>
                         daily == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                         latest != null -> {
                             Text(latest.first.toString())
-                            RecentDays(days.take(5).asReversed().map { it.second.totalUsed() })
+                            RecentDays(remember(days) { days.take(5).asReversed().map { it.second.totalUsed() } })
                             Text(stringResource(R.string.daily_history), color = colors.primary)
                         }
                         daily.error == null -> Text(stringResource(R.string.no_daily))
@@ -133,16 +150,17 @@ private fun KeyMetrics(stats: UsageStats?, daily: Section<List<SubscriptionDay>>
 
 @Composable
 private fun RecentDays(amounts: List<BigDecimal?>) {
-    val peak = amounts.filterNotNull().maxOrNull() ?: return
+    val peak = remember(amounts) { amounts.maxOfOrNull { it ?: BigDecimal.ZERO } } ?: return
     if (amounts.size < 2 || peak.signum() <= 0) return
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.extraSmall
     Row(Modifier.fillMaxWidth().height(26.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.Bottom) {
         amounts.forEachIndexed { index, amount ->
             val fraction = ratio(amount, peak)?.toFloat()?.coerceIn(0f, 1f) ?: 0f
-            val colors = MaterialTheme.colorScheme
             Box(Modifier.weight(1f).height((26 * fraction).dp).background(
                 if (index == amounts.lastIndex) colors.primary else colors.outline,
-                MaterialTheme.shapes.extraSmall,
+                shape,
             ))
         }
     }
@@ -155,6 +173,8 @@ private fun List<SubscriptionDay>.totalUsed(): BigDecimal? =
 @Composable
 private fun DailySheet(days: List<Pair<LocalDate, List<SubscriptionDay>>>, dismiss: () -> Unit) {
     ModalBottomSheet(
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        modifier = Modifier.dismissOnEscape(dismiss),
         onDismissRequest = dismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -163,10 +183,14 @@ private fun DailySheet(days: List<Pair<LocalDate, List<SubscriptionDay>>>, dismi
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.active_daily), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.daily_explained), style = MaterialTheme.typography.bodyMedium)
-            val peak = remember(days) { days.mapNotNull { it.second.totalUsed() }.maxOrNull() }
-            LazyColumn(contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(days) { (date, subscriptions) ->
-                    val total = subscriptions.totalUsed()
+            val peak = remember(days) { days.maxOfOrNull { it.second.totalUsed() ?: BigDecimal.ZERO } }
+            LazyColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(days, key = { it.first.toEpochDay() }, contentType = { "day" }) { (date, subscriptions) ->
+                    val total = remember(subscriptions) { subscriptions.totalUsed() }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(date.toString(), style = MaterialTheme.typography.titleSmall)

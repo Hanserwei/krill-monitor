@@ -1,5 +1,6 @@
 package com.hanserwei.krill_monitor.feature.auth
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -36,19 +37,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,10 +60,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hanserwei.krill_monitor.R
 import com.hanserwei.krill_monitor.core.designsystem.KrillListItem
 import com.hanserwei.krill_monitor.core.model.KrillError
+import com.hanserwei.krill_monitor.core.ui.BindAction
+import com.hanserwei.krill_monitor.core.ui.PageAction
 import com.hanserwei.krill_monitor.core.ui.PageColumn
+import com.hanserwei.krill_monitor.core.ui.ResponsiveChoices
 import kotlin.math.ceil
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
@@ -75,11 +77,15 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun AuthScreen(repository: AuthRepository, onWebsite: () -> Unit, onContinue: () -> Unit) {
-    val form = remember(repository) { LoginForm(repository) }
-    val scope = rememberCoroutineScope()
+    val form = viewModel { LoginForm(repository) }
+    val scope = form.viewModelScope
+    val activity = LocalActivity.current
+    val canSubmit by remember(form) { computedStateOf { form.canSubmit } }
     val submit: () -> Unit = { scope.launch { form.submit() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { form.input.clearText() }
-    DisposableEffect(form) { onDispose { form.input.clearText() } }
+    BindAction(PageAction.Submit, canSubmit, submit)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) form.input.clearText()
+    }
     val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     PageColumn {
         Column(
@@ -106,18 +112,11 @@ internal fun AuthScreen(repository: AuthRepository, onWebsite: () -> Unit, onCon
             }
             AnimatedVisibility(visible = !form.totp) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        LoginMethod.entries.forEachIndexed { index, method ->
-                            SegmentedButton(
-                                selected = form.method == method,
-                                onClick = { if (form.method != method) form.switchTo(method) },
-                                shape = SegmentedButtonDefaults.itemShape(index, LoginMethod.entries.size),
-                                enabled = !form.busy,
-                            ) {
-                                Text(stringResource(if (method == LoginMethod.Email) R.string.email_login else R.string.password_login))
-                            }
-                        }
-                    }
+                    ResponsiveChoices(
+                        LoginMethod.entries, form.method,
+                        { stringResource(if (it == LoginMethod.Email) R.string.email_login else R.string.password_login) },
+                        enabled = !form.busy,
+                    ) { if (form.method != it) form.switchTo(it) }
                     OutlinedTextField(
                         value = form.email,
                         onValueChange = form::updateEmail,
@@ -169,7 +168,7 @@ internal fun AuthScreen(repository: AuthRepository, onWebsite: () -> Unit, onCon
                 onClick = submit,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                 shapes = ButtonDefaults.shapes(),
-                enabled = form.canSubmit,
+                enabled = canSubmit,
             ) {
                 if (form.submitting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Icon(Icons.AutoMirrored.Rounded.Login, null, Modifier.size(20.dp))

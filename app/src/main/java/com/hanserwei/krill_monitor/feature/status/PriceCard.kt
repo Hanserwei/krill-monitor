@@ -2,7 +2,6 @@ package com.hanserwei.krill_monitor.feature.status
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -21,23 +20,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.hanserwei.krill_monitor.R
+import com.hanserwei.krill_monitor.core.designsystem.CellGrid
 import com.hanserwei.krill_monitor.core.model.count
 import com.hanserwei.krill_monitor.core.model.multiplierLabel
 import com.hanserwei.krill_monitor.core.model.percent
+import com.hanserwei.krill_monitor.core.ui.actionCursor
 import java.math.BigDecimal
 import java.util.Locale
 
 @Composable
-internal fun PriceCard(model: PricedModel, filter: ModelFilter, copy: (String) -> Unit) {
-    val factor = model.rate.factor(filter)
+internal fun PriceCard(model: PricedModel, filter: ModelFilter, fontScale: Float, copy: (String) -> Unit) {
+    val factor = remember(model.rate, filter.line, filter.trial) { model.rate.factor(filter) }
     val copyLabel = stringResource(R.string.copy_model)
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -54,7 +56,7 @@ internal fun PriceCard(model: PricedModel, filter: ModelFilter, copy: (String) -
                 }
             }
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = copyLabel) { copy(model.name) }
+                Modifier.fillMaxWidth().actionCursor().clickable(onClickLabel = copyLabel) { copy(model.name) }
                     .heightIn(min = 48.dp).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -71,7 +73,7 @@ internal fun PriceCard(model: PricedModel, filter: ModelFilter, copy: (String) -
                 )
             }
             when {
-                model.video.isNotEmpty() -> VideoPrices(model.video, filter)
+                model.video.isNotEmpty() -> VideoPrices(model.video, filter, fontScale)
                 model.tokens != null -> {
                     var high by rememberSaveable { mutableStateOf(false) }
                     val rule = model.longContext
@@ -82,13 +84,13 @@ internal fun PriceCard(model: PricedModel, filter: ModelFilter, copy: (String) -
                         )
                     }
                     val prices = if (high && rule != null) rule.prices else model.tokens
-                    TokenGrid(prices, factor)
-                    if (!high || rule == null) TimeWindows(model.windows, factor)
+                    TokenGrid(prices, factor, fontScale)
+                    if (!high || rule == null) TimeWindows(model.windows, factor, fontScale)
                 }
                 model.rate.mode == Billing.Unknown -> Text(stringResource(R.string.unknown_price))
                 else -> {
                     val title = if (model.rate.mode == Billing.Duration) R.string.price_duration else R.string.price_request
-                    PriceGrid(listOf(PriceCell(stringResource(title), model.rate.price(filter), model.rate.mode)))
+                    PriceValue(PriceCell(stringResource(title), model.rate.price(filter), model.rate.mode))
                 }
             }
         }
@@ -96,90 +98,98 @@ internal fun PriceCard(model: PricedModel, filter: ModelFilter, copy: (String) -
 }
 
 @Composable
-private fun TokenGrid(prices: TokenPrices, factor: BigDecimal, window: Boolean = false) {
-    val cells = mutableListOf(
-        PriceCell(stringResource(R.string.token_input), prices.input?.times(factor)),
-        PriceCell(stringResource(R.string.token_output), prices.output?.times(factor)),
-    )
-    if (!window) {
-        if (prices.write5m != null && prices.write1h != null) {
-            cells += PriceCell(stringResource(R.string.price_write_5m), prices.write5m * factor)
-            cells += PriceCell(stringResource(R.string.price_write_1h), prices.write1h * factor)
-        } else {
-            cells += PriceCell(stringResource(R.string.price_write), prices.write?.times(factor))
+private fun TokenGrid(prices: TokenPrices, factor: BigDecimal, fontScale: Float, window: Boolean = false) {
+    val resources = LocalResources.current
+    val cells = remember(prices, factor, window, resources, resources.configuration.locales) {
+        val result = mutableListOf(
+            PriceCell(resources.getString(R.string.token_input), prices.input?.times(factor)),
+            PriceCell(resources.getString(R.string.token_output), prices.output?.times(factor)),
+        )
+        if (!window) {
+            if (prices.write5m != null && prices.write1h != null) {
+                result += PriceCell(resources.getString(R.string.price_write_5m), prices.write5m * factor)
+                result += PriceCell(resources.getString(R.string.price_write_1h), prices.write1h * factor)
+            } else {
+                result += PriceCell(resources.getString(R.string.price_write), prices.write?.times(factor))
+            }
         }
+        result += PriceCell(resources.getString(R.string.price_read), prices.read?.times(factor))
+        result
     }
-    cells += PriceCell(stringResource(R.string.price_read), prices.read?.times(factor))
-    PriceGrid(cells)
+    PriceGrid(cells, fontScale)
 }
 
 private fun clockTime(minute: Int) = String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
 
 @Composable
-private fun TimeWindows(windows: List<TimePrice>, factor: BigDecimal) {
+private fun TimeWindows(windows: List<TimePrice>, factor: BigDecimal, fontScale: Float) {
     if (windows.isEmpty()) return
     HorizontalDivider()
     val tomorrow = stringResource(R.string.next_day)
-    for ((key, ranges) in windows.groupBy { it.label to it.prices }) {
-        val times = ranges.joinToString("、") {
-            val next = if (it.start > it.end) tomorrow else ""
-            clockTime(it.start) + "–" + next + clockTime(it.end)
+    val groups = remember(windows) { windows.groupBy { it.label to it.prices } }
+    for ((key, ranges) in groups) {
+        val times = remember(ranges, tomorrow) {
+            ranges.joinToString("、") {
+                val next = if (it.start > it.end) tomorrow else ""
+                clockTime(it.start) + "–" + next + clockTime(it.end)
+            }
         }
         Text(
             (key.first ?: stringResource(R.string.off_peak)) + " · " + times,
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         )
-        TokenGrid(key.second, factor, window = true)
+        TokenGrid(key.second, factor, fontScale, window = true)
     }
     Text(stringResource(R.string.off_peak_note), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-private fun VideoPrices(tiers: List<VideoTier>, filter: ModelFilter) {
-    for ((reference, group) in tiers.groupBy { it.reference }) {
+private fun VideoPrices(tiers: List<VideoTier>, filter: ModelFilter, fontScale: Float) {
+    for ((reference, group) in remember(tiers) { tiers.groupBy { it.reference } }) {
         Text(
             stringResource(if (reference) R.string.with_reference else R.string.without_reference),
             style = MaterialTheme.typography.labelLarge,
         )
-        PriceGrid(group.map { PriceCell(it.resolution, it.rate.price(filter), it.rate.mode) })
+        val cells = remember(group, filter.line, filter.trial) {
+            group.map { PriceCell(it.resolution, it.rate.price(filter), it.rate.mode) }
+        }
+        PriceGrid(cells, fontScale)
     }
 }
 
 private data class PriceCell(val label: String, val price: BigDecimal?, val mode: Billing = Billing.Token)
 
 @Composable
-private fun PriceGrid(cells: List<PriceCell>) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val available = (maxWidth / (105.dp * LocalDensity.current.fontScale)).toInt().coerceIn(1, cells.size)
-        val columns = if (cells.size == 4 && available == 3) 2 else available
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            for (row in cells.chunked(columns)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    for (cell in row) {
-                        Surface(
-                            modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    cell.label, style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                val unit = when (cell.mode) {
-                                    Billing.Token -> "/M"
-                                    Billing.Request -> "/request"
-                                    Billing.Duration -> stringResource(R.string.per_second)
-                                    Billing.Unknown -> ""
-                                }
-                                Text(
-                                    cell.price.priceLabel() + if (cell.price == null) "" else unit,
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                            }
-                        }
-                    }
-                }
+private fun PriceGrid(cells: List<PriceCell>, fontScale: Float) {
+    CellGrid(5.dp, columns = { width, count ->
+        val available = (width / (105.dp * fontScale)).toInt()
+        if (count == 4 && available == 3) 2 else available
+    }) {
+        cells.forEach { PriceValue(it) }
+    }
+}
+
+@Composable
+private fun PriceValue(cell: PriceCell) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                cell.label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val unit = when (cell.mode) {
+                Billing.Token -> "/M"
+                Billing.Request -> "/request"
+                Billing.Duration -> stringResource(R.string.per_second)
+                Billing.Unknown -> ""
             }
+            Text(
+                cell.price.priceLabel() + if (cell.price == null) "" else unit,
+                style = MaterialTheme.typography.titleSmall,
+            )
         }
     }
 }

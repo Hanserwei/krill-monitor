@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.json.JsonElement
 
 private const val PATH = "/api/public/announcements"
+private const val HTML_LIMIT = 64 * 1024
 private const val ANNOUNCEMENT_LIMIT = 8 * 1024 * 1024
 
 internal data class Announcement(
@@ -72,10 +73,11 @@ internal class AnnouncementRepository(
 internal fun announcements(data: JsonElement, lean: Boolean = false) =
     data.asObject().rows().map { row ->
         val raw = if (lean) null else row.text("content") ?: row.text("summary")
-        val body = raw?.let(::safeHtml)
+        // Oversized items stay readable on the website. Never truncate a link or coupon.
+        val body = raw?.takeIf { it.length <= HTML_LIMIT }?.let(::safeHtml)?.takeIf { it.length <= HTML_LIMIT }
         Announcement(
             row.text("title"), row.instant("updated_at"), body,
-            body?.let(::couponCodes).orEmpty(), raw?.contains("<img", ignoreCase = true) == true,
+            body?.let(::couponCodes).orEmpty(), raw != null && (body == null || raw.contains("<img", ignoreCase = true)),
         )
     }.sortedByDescending { it.updated }
 

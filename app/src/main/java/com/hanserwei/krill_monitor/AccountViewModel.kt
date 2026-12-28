@@ -19,9 +19,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewModel() {
+internal class AccountViewModel(filesDir: () -> File, site: SitePreferences) : ViewModel() {
     private val http = createKrillClient(anonymous = false)
     private val anonymous = createKrillClient(anonymous = true)
     val sessions = SessionStore(EncryptedSessionFile(filesDir))
@@ -31,19 +32,20 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
     val announcements = AnnouncementRepository(anonymous, site)
     // A new login replaces the whole scope even when user ID and display name are unchanged.
     class SignedInAccount(val user: SessionState.SignedIn, val overview: OverviewRepository)
-    private val activeAccount = MutableStateFlow<SignedInAccount?>(null)
-    val signedIn = activeAccount.asStateFlow()
-    val restoring = MutableStateFlow(true)
+    data class AccountState(val restoring: Boolean = true, val signedIn: SignedInAccount? = null)
+    private val activeAccount = MutableStateFlow(AccountState())
+    val state = activeAccount.asStateFlow()
     private val messages = Channel<Int>(Channel.CONFLATED)
     val notices = messages.receiveAsFlow()
 
     init {
         sessions.onReset(status::clear)
         sessions.onReset {
-            activeAccount.value?.overview?.clear()
-            activeAccount.value = sessions.current.user?.let {
+            activeAccount.value.signedIn?.overview?.clear()
+            val next = sessions.current.user?.let {
                 SignedInAccount(it, OverviewRepository(account, anonymous, site::deviceId))
             }
+            activeAccount.update { it.copy(signedIn = next) }
         }
         viewModelScope.launch {
             sessions.invalidations.collect { messages.trySend(R.string.session_invalidated) }
@@ -53,7 +55,7 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
             if (result is KrillResult.Failure && result.error != KrillError.Unauthorized) {
                 messages.trySend(R.string.session_restore_failed)
             }
-            restoring.value = false
+            activeAccount.update { it.copy(restoring = false) }
         }
     }
 
@@ -64,7 +66,7 @@ internal class AccountViewModel(filesDir: File, site: SitePreferences) : ViewMod
     }
 
     override fun onCleared() {
-        activeAccount.value?.overview?.clear()
+        activeAccount.value.signedIn?.overview?.clear()
         http.close()
         anonymous.close()
     }

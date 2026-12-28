@@ -29,7 +29,7 @@ internal class Ticket(
 }
 
 internal class Message(
-    val mine: Boolean, val time: Instant?, val body: String?, val image: ByteArray?, val recalled: Boolean,
+    val mine: Boolean, val time: Instant?, val body: String?, val image: ByteArray?, val recalled: Boolean, val id: Long? = null,
 )
 
 internal class ThreadDetail(val ticket: Ticket, val messages: List<Message>)
@@ -77,7 +77,7 @@ private fun thread(data: JsonElement, expected: Long? = null): ThreadDetail = wi
         Message(
             it.text("sender_type") == "user", it.instant("created_at"),
             if (recalled) null else it.text("body_text"),
-            if (recalled) null else Attachment.decode(it.text("image_data")), recalled,
+            if (recalled) null else Attachment.decode(it.text("image_data")), recalled, it.id(),
         )
     })
 }
